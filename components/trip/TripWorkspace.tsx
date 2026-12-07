@@ -24,11 +24,13 @@ import {
   Search,
   ArrowRight,
   MessageSquareText,
+  Shield,
 } from "lucide-react";
 import {
   fetchTripBundle,
   addTripMember,
   setMemberLeftStatus,
+  setMemberRole,
   addOrInsertStop,
   updateStop,
   deleteStop,
@@ -96,24 +98,9 @@ export function TripWorkspace({
     null
   );
 
-  // Sync URL hash (#overview, #route, #expenses, #settle)
-  useEffect(() => {
-    const syncFromHash = () => {
-      const h = window.location.hash.replace("#", "") as TabKey;
-      if (["overview", "route", "expenses", "chat", "settle"].includes(h)) {
-        setActiveTab(h);
-      }
-    };
-    syncFromHash();
-    window.addEventListener("hashchange", syncFromHash);
-    return () => window.removeEventListener("hashchange", syncFromHash);
-  }, []);
-
+  // Keep active tab purely in React state so nothing leaks into the browser URL bar
   function switchTab(tab: TabKey) {
     setActiveTab(tab);
-    if (typeof window !== "undefined") {
-      window.history.replaceState(null, "", `#${tab}`);
-    }
   }
 
   useEffect(() => {
@@ -128,6 +115,41 @@ export function TripWorkspace({
       }
     });
   }, [supabase]);
+
+  const { data: aiSettings } = useQuery({
+    queryKey: ["public-ai-settings"],
+    queryFn: async () => {
+      try {
+        const localOverride = localStorage.getItem("tripsplit_ai_enabled");
+        const res = await fetch("/api/ghostop-auth", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "public-settings" }),
+        });
+        if (!res.ok) {
+          return { aiChatEnabled: localOverride !== "false" };
+        }
+        const data = (await res.json()) as { aiChatEnabled: boolean };
+        return {
+          aiChatEnabled:
+            localOverride !== null
+              ? localOverride !== "false" && data.aiChatEnabled
+              : data.aiChatEnabled,
+        };
+      } catch {
+        return { aiChatEnabled: true };
+      }
+    },
+    staleTime: 5_000,
+  });
+
+  const aiEnabled = aiSettings?.aiChatEnabled ?? true;
+
+  useEffect(() => {
+    if (!aiEnabled && activeTab === "chat") {
+      setActiveTab("overview");
+    }
+  }, [aiEnabled, activeTab]);
 
   const { data: bundle, isLoading, error } = useQuery({
     queryKey: ["trip", tripId],
@@ -225,20 +247,31 @@ export function TripWorkspace({
   const effectiveReadOnly = readOnly || trip.status === "closed";
   const memberById = Object.fromEntries(members.map((m) => [m.id, m]));
   const joinUrl =
-    typeof window !== "undefined"
-      ? `${window.location.origin}/join/${trip.join_code}`
-      : `/join/${trip.join_code}`;
+    typeof window !== "undefined" ? `${window.location.origin}/join` : "/join";
   const viewUrl =
     typeof window !== "undefined"
       ? `${window.location.origin}/trips/${trip.id}/view`
       : `/trips/${trip.id}/view`;
 
-  async function copyJoinCode() {
+  async function copyEncryptedInvite() {
     try {
-      await navigator.clipboard.writeText(joinUrl);
-      toast(`Copied invite link (${trip.join_code})`, "success");
+      const res = await fetch("/api/invite-token", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "issue",
+          code: trip.join_code,
+          expiresInHours: 168,
+        }),
+      });
+      const data = (await res.json()) as { encryptedToken?: string };
+      const tokenText = data.encryptedToken || trip.join_code;
+      await navigator.clipboard.writeText(
+        `Join Trip: ${joinUrl}\nEncrypted Token: ${tokenText}`
+      );
+      toast("Copied encrypted invite token (nothing exposed in URL)", "success");
     } catch {
-      toast("Failed to copy", "error");
+      toast("Failed to copy encrypted invite", "error");
     }
   }
 
@@ -336,7 +369,9 @@ export function TripWorkspace({
     { key: "overview", label: "Overview", icon: LayoutDashboard },
     { key: "route", label: "Route", icon: MapIcon, badge: stops.length },
     { key: "expenses", label: "Expenses", icon: Receipt, badge: expenses.length },
-    { key: "chat", label: "AI Chat", icon: MessageSquareText, badge: messages.length },
+    ...(aiEnabled
+      ? [{ key: "chat" as const, label: "AI Chat", icon: MessageSquareText, badge: messages.length }]
+      : []),
     { key: "settle", label: "Settle", icon: Scale },
   ];
 
@@ -409,15 +444,15 @@ export function TripWorkspace({
             <MemberAvatarStack members={members} onlineUsers={onlineUsers} />
             {!readOnly && (
               <>
-                <Button variant="outline" size="sm" onClick={copyJoinCode}>
+                <Button variant="outline" size="sm" onClick={copyEncryptedInvite}>
                   <Copy className="h-3.5 w-3.5" />
-                  {trip.join_code}
+                  Encrypted Invite
                 </Button>
                 <ShareButton
                   title={`Join ${trip.name} on TripSplit`}
-                  text={`Join our trip "${trip.name}" with code ${trip.join_code}:`}
+                  text={`Sign in on TripSplit and enter the encrypted invite token + secret passcode at:`}
                   url={joinUrl}
-                  label="Invite"
+                  label="Share Join"
                 />
                 <Link to={`/trips/${trip.id}/view`}>
                   <Button variant="ghost" size="sm" title={viewUrl}>
@@ -577,44 +612,122 @@ export function TripWorkspace({
             <ActivityFeed events={events} />
 
             <Card>
-              <div className="mb-3 flex items-center justify-between">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-muted">
                   <Users className="h-3.5 w-3.5 text-brand" />
-                  Trip Members & Temporal Dates
+                  Members, Active Status &amp; Settings Access
                 </div>
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-green-50 px-2.5 py-0.5 text-[11px] font-semibold text-green-700">
+                  <span className="h-2 w-2 rounded-full bg-positive" />
+                  {onlineUsers.length > 0
+                    ? `${onlineUsers.length} active online`
+                    : `${members.filter((m) => !m.left_at).length} active in trip`}
+                </span>
               </div>
 
               <div className="space-y-2">
-                {members.map((m) => (
-                  <div
-                    key={m.id}
-                    className="flex items-center justify-between gap-2 rounded-lg border border-border bg-surface px-3 py-2 text-xs"
-                  >
-                    <div>
-                      <span className="font-bold text-ink">{m.display_name}</span>
-                      <span className="ml-1.5 rounded bg-white px-1.5 py-0.5 text-[10px] font-semibold uppercase text-muted">
-                        {m.role}
-                      </span>
-                      <p className="text-[11px] text-muted">
-                        Joined {formatShortDate(m.joined_at)}
-                        {m.left_at ? ` · Left ${formatShortDate(m.left_at)}` : ""}
-                      </p>
-                    </div>
+                {members.map((m, idx) => {
+                  const isCreator = trip.created_by
+                    ? m.user_id === trip.created_by
+                    : idx === 0;
+                  const canModifySettings = m.role === "admin";
+                  const isOnlineNow = onlineUsers.some(
+                    (u) => u.user_id === m.user_id || u.name === m.display_name
+                  );
 
-                    {!readOnly && m.role !== "admin" && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleToggleLeft(m.id, Boolean(m.left_at), m.display_name)
-                        }
-                        className="inline-flex items-center gap-1 rounded-lg border border-border bg-white px-2.5 py-1 text-[11px] font-semibold text-ink hover:bg-slate-50"
-                      >
-                        <UserMinus className="h-3 w-3" />
-                        {m.left_at ? "Rejoin" : "Mark Left"}
-                      </button>
-                    )}
-                  </div>
-                ))}
+                  return (
+                    <div
+                      key={m.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface px-3 py-2 text-xs"
+                    >
+                      <div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`h-2 w-2 rounded-full ${
+                              m.left_at
+                                ? "bg-slate-300"
+                                : isOnlineNow
+                                  ? "bg-positive"
+                                  : "bg-sky-400"
+                            }`}
+                            title={
+                              m.left_at
+                                ? "Left trip"
+                                : isOnlineNow
+                                  ? "Online right now"
+                                  : "Active trip member"
+                            }
+                          />
+                          <span className="font-bold text-ink">{m.display_name}</span>
+                          {isCreator ? (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-bold text-sky-700">
+                              <Shield className="h-2.5 w-2.5" />
+                              Creator · Can Modify Settings
+                            </span>
+                          ) : canModifySettings ? (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                              <Shield className="h-2.5 w-2.5" />
+                              Co-Admin · Can Modify Settings
+                            </span>
+                          ) : (
+                            <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold text-muted">
+                              Member
+                            </span>
+                          )}
+                          {isOnlineNow && (
+                            <span className="text-[10px] font-semibold text-positive">
+                              · Online now
+                            </span>
+                          )}
+                        </div>
+                        <p className="mt-0.5 text-[11px] text-muted">
+                          Joined {formatShortDate(m.joined_at)}
+                          {m.left_at ? ` · Left ${formatShortDate(m.left_at)}` : " · Active"}
+                        </p>
+                      </div>
+
+                      {!readOnly && !isCreator && (
+                        <div className="flex items-center gap-1.5">
+                          {!m.left_at && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const nextRole =
+                                  m.role === "admin" ? "member" : "admin";
+                                await setMemberRole(tripId, m.id, nextRole);
+                                toast(
+                                  nextRole === "admin"
+                                    ? `${m.display_name} can now modify trip settings`
+                                    : `Revoked settings access for ${m.display_name}`,
+                                  "info"
+                                );
+                                invalidate();
+                              }}
+                              className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold ${
+                                m.role === "admin"
+                                  ? "border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100"
+                                  : "border-border bg-white text-ink hover:bg-slate-50"
+                              }`}
+                            >
+                              <Shield className="h-3 w-3" />
+                              {m.role === "admin" ? "Revoke Settings" : "Allow Settings"}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleToggleLeft(m.id, Boolean(m.left_at), m.display_name)
+                            }
+                            className="inline-flex items-center gap-1 rounded-lg border border-border bg-white px-2 py-1 text-[11px] font-semibold text-ink hover:bg-slate-50"
+                          >
+                            <UserMinus className="h-3 w-3" />
+                            {m.left_at ? "Rejoin" : "Mark Left"}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
 
               {!readOnly && (
@@ -917,8 +1030,8 @@ export function TripWorkspace({
         </div>
       )}
 
-      {/* TAB 4: AI GROUP CHAT */}
-      {activeTab === "chat" && (
+      {/* TAB 4: AI GROUP CHAT (completely hidden when disabled by admin) */}
+      {aiEnabled && activeTab === "chat" && (
         <TripChatPanel
           trip={trip}
           members={members}
@@ -940,6 +1053,7 @@ export function TripWorkspace({
           expenses={expenses}
           splits={splits}
           readOnly={readOnly}
+          showAiSummary={aiEnabled}
           onCloseTrip={handleCloseTrip}
           onReopenTrip={handleReopenTrip}
         />
@@ -961,7 +1075,11 @@ export function TripWorkspace({
       )}
 
       {/* Mobile Bottom Nav */}
-      <nav className="no-print fixed bottom-0 left-0 right-0 z-30 grid grid-cols-5 border-t border-border bg-white/95 backdrop-blur md:hidden">
+      <nav
+        className={`no-print fixed bottom-0 left-0 right-0 z-30 grid border-t border-border bg-white/95 backdrop-blur md:hidden ${
+          aiEnabled ? "grid-cols-5" : "grid-cols-4"
+        }`}
+      >
         {tabs.map((t) => {
           const Icon = t.icon;
           const active = activeTab === t.key;

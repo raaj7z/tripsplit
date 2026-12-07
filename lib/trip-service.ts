@@ -154,6 +154,29 @@ export async function setMemberLeftStatus(
   if (error) throw new Error(error.message);
 }
 
+export async function setMemberRole(
+  tripId: string,
+  memberId: string,
+  role: MemberRole
+): Promise<void> {
+  const supabase = createClient();
+
+  if (isDemoTripId(tripId) || !supabase) {
+    const bundle = loadDemoBundle();
+    bundle.members = bundle.members.map((m) =>
+      m.id === memberId ? { ...m, role } : m
+    );
+    saveDemoBundle(bundle);
+    return;
+  }
+
+  const { error } = await supabase
+    .from("trip_members")
+    .update({ role })
+    .eq("id", memberId);
+  if (error) throw new Error(error.message);
+}
+
 export async function addOrInsertStop(
   tripId: string,
   input: {

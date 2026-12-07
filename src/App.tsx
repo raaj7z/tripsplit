@@ -12,26 +12,57 @@ import TripDetailPage from "./pages/TripDetailPage";
 import DemoPage from "./pages/DemoPage";
 import ReadOnlyViewPage from "./pages/ReadOnlyViewPage";
 import JoinPage from "./pages/JoinPage";
+import GhostOpPage from "./pages/GhostOpPage";
 import NotFoundPage from "./pages/NotFoundPage";
 
-function RequireAuth({ children }: { children: React.ReactNode }) {
+function RequireAuth({
+  children,
+  allowGhostOp = false,
+}: {
+  children: React.ReactNode;
+  allowGhostOp?: boolean;
+}) {
   const supabase = createClient();
   const location = useLocation();
-  const [checking, setChecking] = useState(Boolean(supabase));
-  const [authed, setAuthed] = useState(!supabase);
+  const [checking, setChecking] = useState(true);
+  const [authed, setAuthed] = useState(false);
 
   useEffect(() => {
-    if (!supabase) return;
     let active = true;
-    supabase.auth.getSession().then(({ data }) => {
-      if (!active) return;
-      setAuthed(Boolean(data.session));
-      setChecking(false);
-    });
+    async function check() {
+      if (supabase) {
+        const { data } = await supabase.auth.getSession();
+        if (active && data.session) {
+          setAuthed(true);
+          setChecking(false);
+          return;
+        }
+      }
+      if (allowGhostOp) {
+        const ghostToken = sessionStorage.getItem("tripsplit_ghostop_session");
+        if (ghostToken) {
+          const res = await fetch("/api/ghostop-auth", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "verify", sessionToken: ghostToken }),
+          });
+          if (active && res.ok) {
+            setAuthed(true);
+            setChecking(false);
+            return;
+          }
+        }
+      }
+      if (active) {
+        setAuthed(false);
+        setChecking(false);
+      }
+    }
+    check();
     return () => {
       active = false;
     };
-  }, [supabase]);
+  }, [supabase, allowGhostOp]);
 
   if (checking) {
     return (
@@ -44,7 +75,8 @@ function RequireAuth({ children }: { children: React.ReactNode }) {
   if (!authed) {
     return (
       <Navigate
-        to={`/login?next=${encodeURIComponent(location.pathname + location.search)}`}
+        to="/login"
+        state={{ from: location.pathname }}
         replace
       />
     );
@@ -61,12 +93,14 @@ export default function App() {
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
         <Route path="/demo" element={<DemoPage />} />
+        <Route path="/join" element={<JoinPage />} />
         <Route path="/join/:code" element={<JoinPage />} />
         <Route path="/trips/:tripId/view" element={<ReadOnlyViewPage />} />
+        <Route path="/ghostop" element={<GhostOpPage />} />
         <Route
           path="/dashboard"
           element={
-            <RequireAuth>
+            <RequireAuth allowGhostOp>
               <AppShellLayout>
                 <DashboardPage />
               </AppShellLayout>
@@ -76,7 +110,7 @@ export default function App() {
         <Route
           path="/new-trip"
           element={
-            <RequireAuth>
+            <RequireAuth allowGhostOp>
               <AppShellLayout>
                 <NewTripPage />
               </AppShellLayout>
@@ -86,7 +120,7 @@ export default function App() {
         <Route
           path="/trips/:tripId"
           element={
-            <RequireAuth>
+            <RequireAuth allowGhostOp>
               <AppShellLayout>
                 <TripDetailPage />
               </AppShellLayout>

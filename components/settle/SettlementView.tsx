@@ -27,6 +27,7 @@ export function SettlementView({
   expenses,
   splits,
   readOnly = false,
+  showAiSummary = true,
   onCloseTrip,
   onReopenTrip,
 }: {
@@ -35,6 +36,7 @@ export function SettlementView({
   expenses: Expense[];
   splits: ExpenseSplit[];
   readOnly?: boolean;
+  showAiSummary?: boolean;
   onCloseTrip?: () => Promise<void>;
   onReopenTrip?: () => Promise<void>;
 }) {
@@ -215,26 +217,28 @@ export function SettlementView({
         </div>
       </div>
 
-      {/* AI Trip Summary Hero */}
-      <AISummaryCard
-        payload={{
-          tripName: trip.name,
-          origin: trip.origin,
-          destination: trip.destination,
-          days,
-          memberCount: members.length,
-          currency: trip.currency,
-          totalSpend: Math.round(totalSpend * 100) / 100,
-          categoryTotals: categoryData.map((c) => ({
-            category: c.name,
-            amount: c.value,
-            pct: totalSpend > 0 ? (c.value / totalSpend) * 100 : 0,
-          })),
-          topPayer,
-          lowestConsumer,
-          transactionCount: transactions.length,
-        }}
-      />
+      {/* AI Trip Summary Hero (hidden when AI is disabled by admin) */}
+      {showAiSummary && (
+        <AISummaryCard
+          payload={{
+            tripName: trip.name,
+            origin: trip.origin,
+            destination: trip.destination,
+            days,
+            memberCount: members.length,
+            currency: trip.currency,
+            totalSpend: Math.round(totalSpend * 100) / 100,
+            categoryTotals: categoryData.map((c) => ({
+              category: c.name,
+              amount: c.value,
+              pct: totalSpend > 0 ? (c.value / totalSpend) * 100 : 0,
+            })),
+            topPayer,
+            lowestConsumer,
+            transactionCount: transactions.length,
+          }}
+        />
+      )}
 
       {/* Optional Budget Progress */}
       {trip.budget && Number(trip.budget) > 0 && budgetPct !== null && (

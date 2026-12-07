@@ -1,23 +1,29 @@
 -- TripSplit Production Schema & Hardened RLS Policies
 -- Run in Supabase SQL Editor
 
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
 -- ═══════════════════════════════════════
 -- TRIPS
 -- ═══════════════════════════════════════
 CREATE TABLE IF NOT EXISTS trips (
-  id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  name          text NOT NULL CHECK (char_length(trim(name)) BETWEEN 1 AND 120),
-  origin        text NOT NULL CHECK (char_length(trim(origin)) BETWEEN 1 AND 120),
-  destination   text NOT NULL CHECK (char_length(trim(destination)) BETWEEN 1 AND 120),
-  start_date    date NOT NULL,
-  end_date      date NOT NULL,
-  currency      text NOT NULL DEFAULT 'INR' CHECK (char_length(currency) = 3),
-  budget        numeric(12,2) CHECK (budget IS NULL OR budget >= 0),
-  status        text NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'closed')),
-  join_code     text UNIQUE NOT NULL DEFAULT substr(md5(random()::text),1,8),
-  is_demo       boolean NOT NULL DEFAULT false,
-  created_by    uuid REFERENCES auth.users(id),
-  created_at    timestamptz DEFAULT now(),
+  id                 uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  name               text NOT NULL CHECK (char_length(trim(name)) BETWEEN 1 AND 120),
+  origin             text NOT NULL CHECK (char_length(trim(origin)) BETWEEN 1 AND 120),
+  destination        text NOT NULL CHECK (char_length(trim(destination)) BETWEEN 1 AND 120),
+  start_date         date NOT NULL,
+  end_date           date NOT NULL,
+  currency           text NOT NULL DEFAULT 'INR' CHECK (char_length(currency) = 3),
+  budget             numeric(12,2) CHECK (budget IS NULL OR budget >= 0),
+  status             text NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'closed')),
+  join_code          text UNIQUE NOT NULL DEFAULT encode(gen_random_bytes(12), 'hex'),
+  invite_secret_hash text,
+  invite_expires_at  timestamptz DEFAULT (now() + interval '7 days'),
+  invite_max_uses    integer NOT NULL DEFAULT 25 CHECK (invite_max_uses BETWEEN 1 AND 200),
+  invite_uses        integer NOT NULL DEFAULT 0 CHECK (invite_uses >= 0),
+  is_demo            boolean NOT NULL DEFAULT false,
+  created_by         uuid REFERENCES auth.users(id),
+  created_at         timestamptz DEFAULT now(),
   CHECK (end_date >= start_date)
 );
 
@@ -27,16 +33,29 @@ CREATE TABLE IF NOT EXISTS trips (
 CREATE TABLE IF NOT EXISTS trip_members (
   id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   trip_id       uuid NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
-  user_id       uuid REFERENCES auth.users(id),   -- null for guest/demo members
+  user_id       uuid REFERENCES auth.users(id),
   display_name  text NOT NULL CHECK (char_length(trim(display_name)) BETWEEN 1 AND 80),
   role          text NOT NULL DEFAULT 'member' CHECK (role IN ('admin', 'member')),
   joined_at     timestamptz NOT NULL DEFAULT now(),
-  left_at       timestamptz,                       -- null = still active
+  left_at       timestamptz,
   UNIQUE(trip_id, user_id)
 );
 
 -- ═══════════════════════════════════════
--- STOPS (itinerary stops, ordered by position)
+-- JOIN ATTEMPTS (anti-brute-force lockout)
+-- ═══════════════════════════════════════
+CREATE TABLE IF NOT EXISTS join_attempts (
+  id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id      uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  attempt_key  text NOT NULL,
+  failed_count integer NOT NULL DEFAULT 0,
+  locked_until timestamptz,
+  updated_at   timestamptz DEFAULT now(),
+  UNIQUE(user_id, attempt_key)
+);
+
+-- ═══════════════════════════════════════
+-- STOPS
 -- ═══════════════════════════════════════
 CREATE TABLE IF NOT EXISTS stops (
   id                    uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -85,7 +104,7 @@ CREATE TABLE IF NOT EXISTS expense_splits (
 );
 
 -- ═══════════════════════════════════════
--- ACTIVITY_FEED (broadcast & persistent log)
+-- ACTIVITY_FEED & TRIP_MESSAGES
 -- ═══════════════════════════════════════
 CREATE TABLE IF NOT EXISTS activity_feed (
   id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -96,9 +115,6 @@ CREATE TABLE IF NOT EXISTS activity_feed (
   created_at  timestamptz DEFAULT now()
 );
 
--- ═══════════════════════════════════════
--- TRIP_MESSAGES (shared trip chat + AI expense actions)
--- ═══════════════════════════════════════
 CREATE TABLE IF NOT EXISTS trip_messages (
   id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   trip_id     uuid NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
@@ -111,7 +127,76 @@ CREATE TABLE IF NOT EXISTS trip_messages (
 );
 
 -- ═══════════════════════════════════════
--- RLS HELPER FUNCTIONS (SECURITY DEFINER prevents recursion)
+-- INTEGRITY TRIGGERS (prevent cross-trip spoofing & admin lockout)
+-- ═══════════════════════════════════════
+CREATE OR REPLACE FUNCTION verify_expense_member_integrity()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM trip_members
+    WHERE id = NEW.paid_by AND trip_id = NEW.trip_id
+  ) THEN
+    RAISE EXCEPTION 'paid_by member does not belong to this trip';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_verify_expense_member ON expenses;
+CREATE TRIGGER trg_verify_expense_member
+  BEFORE INSERT OR UPDATE ON expenses
+  FOR EACH ROW EXECUTE FUNCTION verify_expense_member_integrity();
+
+CREATE OR REPLACE FUNCTION verify_split_member_integrity()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+DECLARE
+  v_trip_id uuid;
+BEGIN
+  SELECT trip_id INTO v_trip_id FROM expenses WHERE id = NEW.expense_id;
+  IF NOT EXISTS (
+    SELECT 1 FROM trip_members
+    WHERE id = NEW.member_id AND trip_id = v_trip_id
+  ) THEN
+    RAISE EXCEPTION 'split member does not belong to this expense trip';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_verify_split_member ON expense_splits;
+CREATE TRIGGER trg_verify_split_member
+  BEFORE INSERT OR UPDATE ON expense_splits
+  FOR EACH ROW EXECUTE FUNCTION verify_split_member_integrity();
+
+-- Prevent removing or demoting the original trip creator
+CREATE OR REPLACE FUNCTION protect_trip_creator_role()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+DECLARE
+  v_creator uuid;
+BEGIN
+  SELECT created_by INTO v_creator FROM trips WHERE id = OLD.trip_id;
+  IF OLD.user_id IS NOT NULL AND OLD.user_id = v_creator THEN
+    IF TG_OP = 'DELETE' OR NEW.role <> 'admin' OR NEW.left_at IS NOT NULL THEN
+      RAISE EXCEPTION 'Original trip creator cannot be demoted or removed';
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_protect_trip_creator ON trip_members;
+CREATE TRIGGER trg_protect_trip_creator
+  BEFORE UPDATE OR DELETE ON trip_members
+  FOR EACH ROW EXECUTE FUNCTION protect_trip_creator_role();
+
+-- ═══════════════════════════════════════
+-- RLS HELPER FUNCTIONS
 -- ═══════════════════════════════════════
 CREATE OR REPLACE FUNCTION is_trip_member(p_trip_id uuid)
 RETURNS boolean
@@ -181,33 +266,32 @@ AS $$
   );
 $$;
 
--- Public invite preview without exposing private trip rows
-CREATE OR REPLACE FUNCTION get_trip_preview_by_code(p_code text)
-RETURNS TABLE (
-  id uuid,
-  name text,
-  origin text,
-  destination text,
-  start_date date,
-  end_date date,
-  currency text,
-  status text,
-  member_count bigint
-)
-LANGUAGE sql
+-- Set or rotate invite secret code (admin only)
+CREATE OR REPLACE FUNCTION set_trip_invite_secret(p_trip_id uuid, p_secret text)
+RETURNS void
+LANGUAGE plpgsql
 SECURITY DEFINER
-STABLE
 AS $$
-  SELECT
-    t.id, t.name, t.origin, t.destination, t.start_date, t.end_date, t.currency, t.status,
-    (SELECT count(*) FROM trip_members tm WHERE tm.trip_id = t.id AND tm.left_at IS NULL) AS member_count
-  FROM trips t
-  WHERE lower(t.join_code) = lower(p_code)
-  LIMIT 1;
+BEGIN
+  IF NOT is_trip_admin(p_trip_id) THEN
+    RAISE EXCEPTION 'Admin privileges required';
+  END IF;
+  IF char_length(trim(p_secret)) < 4 THEN
+    RAISE EXCEPTION 'Secret passcode must be at least 4 characters';
+  END IF;
+  UPDATE trips
+  SET invite_secret_hash = crypt(trim(p_secret), gen_salt('bf')),
+      invite_expires_at = now() + interval '7 days'
+  WHERE id = p_trip_id;
+END;
 $$;
 
--- Secure join-by-code RPC: enforces auth, active trip, and non-admin member role
-CREATE OR REPLACE FUNCTION join_trip_by_code(p_code text, p_display_name text)
+-- Secure join-by-code + secret RPC with brute-force lockout
+CREATE OR REPLACE FUNCTION join_trip_by_code(
+  p_code text,
+  p_secret text,
+  p_display_name text
+)
 RETURNS uuid
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -216,19 +300,49 @@ DECLARE
   v_trip trips%ROWTYPE;
   v_existing_id uuid;
   v_clean_name text;
+  v_attempt join_attempts%ROWTYPE;
 BEGIN
   IF auth.uid() IS NULL THEN
     RAISE EXCEPTION 'Authentication required';
   END IF;
 
-  SELECT * INTO v_trip FROM trips WHERE lower(join_code) = lower(trim(p_code)) LIMIT 1;
-  IF NOT FOUND THEN
-    RAISE EXCEPTION 'Invalid join code';
+  SELECT * INTO v_attempt FROM join_attempts
+  WHERE user_id = auth.uid() AND attempt_key = 'global';
+
+  IF FOUND AND v_attempt.locked_until IS NOT NULL AND v_attempt.locked_until > now() THEN
+    RAISE EXCEPTION 'Too many failed join attempts. Try again later.';
   END IF;
 
-  IF v_trip.status <> 'active' THEN
-    RAISE EXCEPTION 'This trip is already closed';
+  SELECT * INTO v_trip FROM trips
+  WHERE lower(join_code) = lower(trim(p_code))
+  LIMIT 1;
+
+  IF NOT FOUND
+     OR v_trip.status <> 'active'
+     OR (v_trip.invite_expires_at IS NOT NULL AND v_trip.invite_expires_at < now())
+     OR v_trip.invite_uses >= v_trip.invite_max_uses
+     OR (v_trip.invite_secret_hash IS NOT NULL AND crypt(coalesce(trim(p_secret), ''), v_trip.invite_secret_hash) <> v_trip.invite_secret_hash)
+  THEN
+    INSERT INTO join_attempts (user_id, attempt_key, failed_count, locked_until, updated_at)
+    VALUES (
+      auth.uid(),
+      'global',
+      1,
+      NULL,
+      now()
+    )
+    ON CONFLICT (user_id, attempt_key) DO UPDATE
+      SET failed_count = join_attempts.failed_count + 1,
+          locked_until = CASE
+            WHEN join_attempts.failed_count + 1 >= 5 THEN now() + interval '15 minutes'
+            ELSE NULL
+          END,
+          updated_at = now();
+
+    RAISE EXCEPTION 'Invalid, expired, or unauthorized invite credentials';
   END IF;
+
+  DELETE FROM join_attempts WHERE user_id = auth.uid() AND attempt_key = 'global';
 
   SELECT id INTO v_existing_id FROM trip_members
   WHERE trip_id = v_trip.id AND user_id = auth.uid();
@@ -242,8 +356,10 @@ BEGIN
   INSERT INTO trip_members (trip_id, user_id, display_name, role, joined_at)
   VALUES (v_trip.id, auth.uid(), left(v_clean_name, 80), 'member', now());
 
+  UPDATE trips SET invite_uses = invite_uses + 1 WHERE id = v_trip.id;
+
   INSERT INTO activity_feed (trip_id, actor_name, event_type, payload)
-  VALUES (v_trip.id, left(v_clean_name, 80), 'member_joined', jsonb_build_object('note', 'Joined via invite link'));
+  VALUES (v_trip.id, left(v_clean_name, 80), 'member_joined', jsonb_build_object('note', 'Joined via encrypted invite'));
 
   RETURN v_trip.id;
 END;
@@ -289,6 +405,10 @@ CREATE POLICY members_update ON trip_members FOR UPDATE
 DROP POLICY IF EXISTS members_delete ON trip_members;
 CREATE POLICY members_delete ON trip_members FOR DELETE
   USING (is_trip_admin(trip_id));
+
+ALTER TABLE join_attempts ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS join_attempts_none ON join_attempts;
+CREATE POLICY join_attempts_none ON join_attempts FOR ALL USING (false);
 
 ALTER TABLE stops ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS stops_select ON stops;

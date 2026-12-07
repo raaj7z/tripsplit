@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { User, Mail, Lock, ArrowRight } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -8,8 +8,9 @@ import { useToast } from "@/components/providers";
 
 export default function RegisterPage() {
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
-  const nextPath = searchParams.get("next") || "/dashboard";
+  const location = useLocation();
+  const nextPath =
+    ((location.state as { from?: string } | null)?.from) || "/dashboard";
   const { toast } = useToast();
   const supabase = createClient();
 
@@ -41,7 +42,7 @@ export default function RegisterPage() {
       navigate(nextPath);
     } else {
       toast("Check your email to confirm your account, then sign in.", "success");
-      navigate(`/login?next=${encodeURIComponent(nextPath)}`);
+      navigate("/login", { state: { from: nextPath } });
     }
   }
 
@@ -125,7 +126,8 @@ export default function RegisterPage() {
           <div className="mt-5 border-t border-border pt-4 text-center text-xs text-muted">
             Already have an account?{" "}
             <Link
-              to={`/login?next=${encodeURIComponent(nextPath)}`}
+              to="/login"
+              state={{ from: nextPath }}
               className="font-semibold text-brand hover:underline"
             >
               Sign in

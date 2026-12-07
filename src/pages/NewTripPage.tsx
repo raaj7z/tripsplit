@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowLeft, Compass } from "lucide-react";
+import { ArrowLeft, Compass, Lock } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { SUPPORTED_CURRENCIES } from "@/lib/currency";
 import { Button } from "@/components/ui/button";
@@ -26,6 +26,9 @@ export default function NewTripPage() {
   const { toast } = useToast();
   const supabase = createClient();
 
+  const [checkingAuth, setCheckingAuth] = useState(true);
+  const [authorized, setAuthorized] = useState(false);
+
   const [name, setName] = useState("");
   const [origin, setOrigin] = useState("");
   const [destination, setDestination] = useState("");
@@ -33,17 +36,61 @@ export default function NewTripPage() {
   const [endDate, setEndDate] = useState("2026-12-14");
   const [currency, setCurrency] = useState("INR");
   const [budget, setBudget] = useState("");
+  const [secretPasscode, setSecretPasscode] = useState("");
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    async function verify() {
+      if (supabase) {
+        const { data } = await supabase.auth.getUser();
+        if (active && data.user) {
+          setAuthorized(true);
+          setCheckingAuth(false);
+          return;
+        }
+      }
+      // Check signed GhostOp admin fallback session if present
+      const ghostToken = sessionStorage.getItem("tripsplit_ghostop_session");
+      if (ghostToken) {
+        const res = await fetch("/api/ghostop-auth", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "verify", sessionToken: ghostToken }),
+        });
+        if (active && res.ok) {
+          setAuthorized(true);
+          setCheckingAuth(false);
+          return;
+        }
+      }
+      if (active) {
+        setAuthorized(false);
+        setCheckingAuth(false);
+      }
+    }
+    verify();
+    return () => {
+      active = false;
+    };
+  }, [supabase]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (!authorized) {
+      toast("You must sign in before creating a trip.", "error");
+      return;
+    }
     if (endDate < startDate) {
       toast("End date must be on or after start date", "error");
       return;
     }
+    if (secretPasscode.trim().length < 4) {
+      toast("Set a secret join passcode of at least 4 characters", "error");
+      return;
+    }
     if (!supabase) {
-      toast("Supabase is not configured — launching Demo Trip instead.", "info");
-      navigate("/demo");
+      toast("Connect Supabase in .env to persist newly created trips.", "info");
       return;
     }
 
@@ -53,7 +100,7 @@ export default function NewTripPage() {
         data: { user },
       } = await supabase.auth.getUser();
       if (!user) {
-        navigate("/login?next=/new-trip");
+        navigate("/login", { state: { from: "/new-trip" } });
         return;
       }
 
@@ -87,6 +134,11 @@ export default function NewTripPage() {
         joined_at: new Date(`${startDate}T08:00:00Z`).toISOString(),
       });
 
+      await supabase.rpc("set_trip_invite_secret", {
+        p_trip_id: trip.id,
+        p_secret: secretPasscode.trim(),
+      });
+
       const [origCoord, destCoord] = await Promise.all([
         geocodeQuick(origin),
         geocodeQuick(destination),
@@ -111,13 +163,49 @@ export default function NewTripPage() {
         },
       ]);
 
-      toast("Trip created! Share your join code with the crew.", "success");
+      toast("Trip created with encrypted invite protection!", "success");
       navigate(`/trips/${trip.id}`);
     } catch (err) {
       toast(err instanceof Error ? err.message : "Could not create trip", "error");
     } finally {
       setSaving(false);
     }
+  }
+
+  if (checkingAuth) {
+    return (
+      <div className="mx-auto max-w-xl py-12 text-center text-sm text-muted">
+        Checking authentication...
+      </div>
+    );
+  }
+
+  if (!authorized) {
+    return (
+      <div className="mx-auto max-w-md py-10">
+        <Card className="text-center">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-red-50 text-negative">
+            <Lock className="h-6 w-6" />
+          </div>
+          <h1 className="mt-3 text-xl font-black text-ink">
+            Sign In Required to Create a Trip
+          </h1>
+          <p className="mt-1.5 text-sm text-muted">
+            Anonymous trip creation is disabled. Sign in to create your own trip,
+            or join an existing trip using an encrypted invite token and secret
+            passcode.
+          </p>
+          <div className="mt-5 flex flex-wrap justify-center gap-2.5">
+            <Link to="/login" state={{ from: "/new-trip" }}>
+              <Button>Sign In</Button>
+            </Link>
+            <Link to="/join">
+              <Button variant="outline">Join with Encrypted Invite</Button>
+            </Link>
+          </div>
+        </Card>
+      </div>
+    );
   }
 
   return (
@@ -144,8 +232,8 @@ export default function NewTripPage() {
           Plan a New Group Trip
         </h1>
         <p className="mt-1 text-sm text-muted">
-          Set your origin, destination, dates, and base currency. You can add
-          intermediate stops and invite friends right after.
+          Set your origin, destination, dates, currency, and a secret join
+          passcode so only authorized friends can join.
         </p>
 
         <form onSubmit={handleSubmit} className="mt-5 space-y-4">
@@ -243,8 +331,22 @@ export default function NewTripPage() {
             </div>
           </div>
 
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold text-ink">
+              Secret Join Passcode (Required for Invite Security)
+            </label>
+            <Input
+              type="password"
+              required
+              minLength={4}
+              value={secretPasscode}
+              onChange={(e) => setSecretPasscode(e.target.value)}
+              placeholder="Min 4 characters — share separately with your group"
+            />
+          </div>
+
           <Button type="submit" disabled={saving} className="w-full" size="lg">
-            {saving ? "Creating Trip..." : "Create Trip & Get Invite Link"}
+            {saving ? "Creating Trip..." : "Create Trip & Generate Encrypted Invite"}
           </Button>
         </form>
       </Card>

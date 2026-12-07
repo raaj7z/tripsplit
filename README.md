@@ -41,7 +41,7 @@ flowchart LR
 - **Multi-Currency Expenses**: Live ECB conversion via Frankfurter API with 1-hour cache and offline fallback.
 - **Shareable Read-Only View** (`/trips/[tripId]/view`): Public trip & itinerary view with zero edit controls.
 - **PWA Support**: Web App Manifest (`public/manifest.json`) & Service Worker (`public/sw.js`).
-- **Security Hardening**: Non-recursive `SECURITY DEFINER` RLS policies, `join_trip_by_code` RPC preventing role escalation, DOM-safe Leaflet marker popups (XSS-safe), CSV formula-injection neutralization, AI payload sanitization, and Vercel security headers.
+- **Security Hardening**: Non-recursive `SECURITY DEFINER` RLS policies, strict auth required to create trips, AES-256-GCM encrypted invite tokens + bcrypt secret join passcodes + 5-attempt Postgres brute-force lockout (`join_attempts`), cross-trip member integrity triggers, prompt-injection guard (`lib/prompt-guard.ts`), clean URLs (no tab/redirect state leaked in URL), DOM-safe Leaflet marker popups (XSS-safe), CSV formula-injection neutralization, AI payload sanitization, and Vercel security headers.
 
 ---
 
@@ -67,9 +67,9 @@ To enable persistent multi-user auth, Postgres storage, Realtime sync, Presence,
 
 1. Create a free project at [supabase.com](https://supabase.com).
 2. Open **SQL Editor** and run [`supabase/migrations/001_initial.sql`](supabase/migrations/001_initial.sql) — this creates:
-   - Tables: `trips`, `trip_members`, `stops`, `expenses`, `expense_splits`, `activity_feed`, `trip_messages`
-   - Helper functions & RPCs: `is_trip_member`, `is_active_trip_member`, `is_trip_admin`, `get_trip_preview_by_code`, `join_trip_by_code`
-   - Hardened RLS policies + Realtime publication + `receipts` public storage bucket (5 MB image limit).
+   - Tables: `trips`, `trip_members`, `stops`, `expenses`, `expense_splits`, `activity_feed`, `trip_messages`, `join_attempts`
+   - Helper functions & RPCs: `is_trip_member`, `is_active_trip_member`, `is_trip_admin`, `set_trip_invite_secret`, `join_trip_by_code`
+   - Integrity triggers + hardened RLS policies + Realtime publication + `receipts` public storage bucket (5 MB image limit).
 3. *(Optional)* Run [`supabase/seed.sql`](supabase/seed.sql) in the SQL Editor to seed the **Rajasthan Royal Circuit** demo trip in Postgres.
 4. Enable **Email/Password** (and optionally Magic Link) under **Authentication → Providers**.
 5. Copy your keys from **Project Settings → API** into `.env.local` (for local) or Vercel Environment Variables:
@@ -78,22 +78,31 @@ To enable persistent multi-user auth, Postgres storage, Realtime sync, Presence,
 NEXT_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
 NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
 SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
-ANTHROPIC_API_KEY=sk-ant-...   # optional (deterministic summary fallback works without it)
+GEMINI_API_KEY=                       # optional free-tier (aistudio.google.com)
+GROQ_API_KEY=                         # optional free-tier (console.groq.com)
+ANTHROPIC_API_KEY=                    # optional paid Claude API
+INVITE_TOKEN_SECRET=                  # 32+ char random secret for AES-256-GCM invite tokens
+GHOSTOP_ADMIN_USERNAME=               # restricted admin username
+GHOSTOP_ADMIN_PASSWORD=               # restricted admin password (required in production)
 ```
 
 > **Note:** Even with zero Supabase/Anthropic environment variables configured, `/demo` works fully out-of-the-box for evaluation and testing.
 
 ---
 
-## Deploying to Vercel
+## Deploying to Vercel + Supabase Integration (Recommended)
 
-This repository is Vercel-ready via [`vercel.json`](vercel.json) and [`api/trip-summary.ts`](api/trip-summary.ts):
+You can connect Supabase directly from Vercel without manually copying database keys:
 
-1. Push the repository to GitHub.
-2. Go to [vercel.com/new](https://vercel.com/new) and import the repository.
-3. Framework preset is automatically configured as **Vite** (`npm run build` → `dist/`).
-4. Add `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, and optionally `ANTHROPIC_API_KEY` under **Project Settings → Environment Variables**.
-5. Click **Deploy**.
+1. Push the repository to GitHub (already private at `raaj7z/tripsplit`).
+2. Go to [vercel.com/new](https://vercel.com/new), import `raaj7z/tripsplit`, and click **Deploy** (framework preset: **Vite**, output: `dist/`).
+3. In your Vercel project, go to **Integrations → Browse Marketplace → Supabase** (or **Storage → Connect Database → Supabase**) and link/create a Supabase project.
+   - Vercel automatically injects `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, and `SUPABASE_SERVICE_ROLE_KEY`.
+4. Add your app security variables in **Project Settings → Environment Variables**:
+   - `GHOSTOP_ADMIN_USERNAME` & `GHOSTOP_ADMIN_PASSWORD` *(required in production for restricted administrative console access)*
+   - *(Optional)* `INVITE_TOKEN_SECRET` (defaults to deriving from `SUPABASE_SERVICE_ROLE_KEY` if omitted) and a free-tier LLM key (`GEMINI_API_KEY` from Google AI Studio or `GROQ_API_KEY` from Groq) or leave empty for zero-cost built-in deterministic NLP.
+5. **Redeploy** the latest deployment in Vercel so Vite bakes `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` into the frontend build.
+6. Open your new Supabase dashboard → **SQL Editor** → run [`supabase/migrations/001_initial.sql`](supabase/migrations/001_initial.sql) (and optionally [`supabase/seed.sql`](supabase/seed.sql)), and ensure **Email** is enabled under **Authentication → Providers**.
 
 ---
 

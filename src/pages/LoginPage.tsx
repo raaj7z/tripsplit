@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Mail, Lock, ArrowRight, Sparkles } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -8,8 +8,9 @@ import { useToast } from "@/components/providers";
 
 export default function LoginPage() {
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
-  const nextPath = searchParams.get("next") || "/dashboard";
+  const location = useLocation();
+  const nextPath =
+    ((location.state as { from?: string } | null)?.from) || "/dashboard";
   const { toast } = useToast();
   const supabase = createClient();
 
@@ -145,7 +146,8 @@ export default function LoginPage() {
           <div className="mt-5 border-t border-border pt-4 text-center text-xs text-muted">
             New to TripSplit?{" "}
             <Link
-              to={`/register?next=${encodeURIComponent(nextPath)}`}
+              to="/register"
+              state={{ from: nextPath }}
               className="font-semibold text-brand hover:underline"
             >
               Create an account

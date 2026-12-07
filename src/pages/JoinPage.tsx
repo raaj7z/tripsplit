@@ -1,117 +1,125 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { MapPin, Calendar, Users, ArrowRight } from "lucide-react";
+import { ShieldCheck, KeyRound, Lock, ArrowRight } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import { createInitialDemoBundle } from "@/lib/demo-data";
-import { formatShortDate } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { Card, Input, Skeleton } from "@/components/ui/primitives";
+import { Card, Input, Textarea } from "@/components/ui/primitives";
 import { useToast } from "@/components/providers";
 
-interface TripPreview {
-  id: string;
-  name: string;
-  origin: string;
-  destination: string;
-  start_date: string;
-  end_date: string;
-  currency: string;
-  status: string;
-  member_count: number;
-}
-
 export default function JoinPage() {
-  const { code = "" } = useParams<{ code: string }>();
+  const { code: routeCode = "" } = useParams<{ code: string }>();
   const navigate = useNavigate();
   const { toast } = useToast();
   const supabase = createClient();
 
-  const [preview, setPreview] = useState<TripPreview | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [encryptedToken, setEncryptedToken] = useState(routeCode);
+  const [secretCode, setSecretCode] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [isAuthed, setIsAuthed] = useState(false);
   const [joining, setJoining] = useState(false);
 
+  // Strip code from URL immediately if navigated via /join/:code
   useEffect(() => {
-    let active = true;
-    async function load() {
-      if (code.toUpperCase() === "RAJ2026X" || !supabase) {
-        const demo = createInitialDemoBundle();
-        if (!active) return;
-        setPreview({
-          id: demo.trip.id,
-          name: demo.trip.name,
-          origin: demo.trip.origin,
-          destination: demo.trip.destination,
-          start_date: demo.trip.start_date,
-          end_date: demo.trip.end_date,
-          currency: demo.trip.currency,
-          status: demo.trip.status,
-          member_count: demo.members.length,
-        });
-        setLoading(false);
-        return;
-      }
+    if (routeCode) {
+      navigate("/join", { replace: true });
+    }
+  }, [routeCode, navigate]);
 
-      const [{ data: userRes }, { data: rpcData }] = await Promise.all([
-        supabase.auth.getUser(),
-        supabase.rpc("get_trip_preview_by_code", { p_code: code }),
-      ]);
-
-      if (!active) return;
-      const user = userRes.user;
-      setIsAuthed(Boolean(user));
-      if (user) {
+  useEffect(() => {
+    if (!supabase) return;
+    supabase.auth.getUser().then(({ data }) => {
+      if (data.user) {
+        setIsAuthed(true);
         setDisplayName(
-          (user.user_metadata?.display_name as string | undefined) ||
-            user.email?.split("@")[0] ||
+          (data.user.user_metadata?.display_name as string | undefined) ||
+            data.user.email?.split("@")[0] ||
             ""
         );
       }
+    });
+  }, [supabase]);
 
-      const row = Array.isArray(rpcData) ? rpcData[0] : rpcData;
-      setPreview((row as TripPreview) ?? null);
-      setLoading(false);
-    }
+  async function handleJoin(e: React.FormEvent) {
+    e.preventDefault();
+    const tokenInput = encryptedToken.trim();
+    const secretInput = secretCode.trim();
 
-    load();
-    return () => {
-      active = false;
-    };
-  }, [code, supabase]);
-
-  async function handleJoin() {
-    if (!preview) return;
-    if (preview.id === "demo-rajasthan" || !supabase) {
-      navigate("/demo");
-      return;
-    }
-
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    if (!user) {
-      navigate(`/login?next=${encodeURIComponent(`/join/${code}`)}`);
+    if (!tokenInput || !secretInput) {
+      toast("Both Encrypted Invite Token and Secret Passcode are required", "error");
       return;
     }
 
     setJoining(true);
     try {
+      // Step 1: Decrypt/verify AES-256-GCM invite token server-side
+      let resolvedCode = "";
+      if (tokenInput.includes(".")) {
+        const res = await fetch("/api/invite-token", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "verify",
+            encryptedToken: tokenInput,
+          }),
+        });
+        const data = (await res.json()) as {
+          valid?: boolean;
+          code?: string;
+          error?: string;
+        };
+        if (!res.ok || !data.valid || !data.code) {
+          throw new Error(data.error || "Invalid or expired encrypted token");
+        }
+        resolvedCode = data.code;
+      } else {
+        resolvedCode = tokenInput;
+      }
+
+      if (!supabase) {
+        if (resolvedCode.toUpperCase() === "RAJ2026X" && secretInput === "RAJ-DEMO") {
+          toast("Demo invite verified!", "success");
+          navigate("/demo");
+          return;
+        }
+        throw new Error(
+          "Invalid invite credentials (or connect Supabase for live trips)."
+        );
+      }
+
+      // Step 2: Enforce signed-in session before RPC join
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      if (!user) {
+        toast("Please sign in first to complete your encrypted join", "info");
+        navigate("/login", { state: { from: "/join" } });
+        return;
+      }
+
+      // Step 3: Verify join code + secret passcode hash inside Postgres RPC (rate-limited)
       const nameToUse =
         displayName.trim() || user.email?.split("@")[0] || "Traveler";
       const { data: joinedTripId, error } = await supabase.rpc(
         "join_trip_by_code",
         {
-          p_code: code,
+          p_code: resolvedCode,
+          p_secret: secretInput,
           p_display_name: nameToUse,
         }
       );
-      if (error) throw new Error(error.message);
+      if (error || !joinedTripId) {
+        throw new Error(
+          error?.message || "Invalid, expired, or unauthorized invite credentials"
+        );
+      }
 
-      toast(`Joined ${preview.name}!`, "success");
-      navigate(`/trips/${(joinedTripId as string) || preview.id}`);
+      toast("Verified & joined trip securely!", "success");
+      navigate(`/trips/${joinedTripId as string}`);
     } catch (err) {
-      toast(err instanceof Error ? err.message : "Could not join trip", "error");
+      toast(
+        err instanceof Error ? err.message : "Could not verify invite",
+        "error"
+      );
     } finally {
       setJoining(false);
     }
@@ -131,98 +139,88 @@ export default function JoinPage() {
           </Link>
         </div>
 
-        {loading ? (
-          <Skeleton className="h-56" />
-        ) : !preview ? (
-          <Card className="text-center">
-            <h1 className="text-lg font-bold text-ink">Invite Link Not Found</h1>
-            <p className="mt-1 text-sm text-muted">
-              No trip matched invite code{" "}
-              <span className="font-mono font-bold">{code}</span>.
-            </p>
-            <div className="mt-4 flex justify-center gap-2">
-              <Link to="/dashboard">
-                <Button variant="outline">Dashboard</Button>
-              </Link>
-              <Link to="/demo">
-                <Button>Open Demo Trip</Button>
-              </Link>
-            </div>
-          </Card>
-        ) : (
-          <Card>
-            <span className="rounded-full bg-sky-100 px-2.5 py-0.5 text-xs font-semibold text-sky-700">
-              Trip Invite · {code.toUpperCase()}
-            </span>
-            <h1 className="mt-3 text-2xl font-black tracking-tight text-ink">
-              {preview.name}
-            </h1>
-            <div className="mt-3 space-y-1.5 text-sm text-muted">
-              <p className="flex items-center gap-2">
-                <MapPin className="h-4 w-4 text-accent" />
-                {preview.origin} → {preview.destination}
-              </p>
-              <p className="flex items-center gap-2">
-                <Calendar className="h-4 w-4 text-brand" />
-                {formatShortDate(preview.start_date)} –{" "}
-                {formatShortDate(preview.end_date)}
-              </p>
-              <p className="flex items-center gap-2">
-                <Users className="h-4 w-4 text-positive" />
-                {preview.member_count} active member(s)
-              </p>
+        <Card>
+          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-brand">
+            <ShieldCheck className="h-4 w-4 text-positive" />
+            Encrypted Invite Verification
+          </div>
+          <h1 className="mt-2 text-xl font-black tracking-tight text-ink">
+            Join a Protected Trip
+          </h1>
+          <p className="mt-1 text-xs text-muted">
+            Paste the AES-GCM encrypted invite token and enter the secret group
+            passcode. Brute-force attempts are locked automatically after 5 failures.
+          </p>
+
+          <form onSubmit={handleJoin} className="mt-4 space-y-3.5">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-ink">
+                Encrypted Invite Token (or Invite Code)
+              </label>
+              <Textarea
+                required
+                value={encryptedToken}
+                onChange={(e) => setEncryptedToken(e.target.value)}
+                placeholder="Paste encrypted token from your trip organizer..."
+                className="min-h-[72px] font-mono text-xs"
+              />
             </div>
 
-            {preview.id === "demo-rajasthan" || !supabase ? (
-              <Button onClick={handleJoin} className="mt-5 w-full" size="lg">
-                Open Demo Trip
-                <ArrowRight className="h-4 w-4" />
-              </Button>
-            ) : isAuthed ? (
-              <div className="mt-5 space-y-3">
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-ink">
-                    Your Display Name in this Trip
-                  </label>
-                  <Input
-                    value={displayName}
-                    onChange={(e) => setDisplayName(e.target.value)}
-                    placeholder="Your name"
-                  />
-                </div>
-                <Button
-                  onClick={handleJoin}
-                  disabled={joining}
-                  className="w-full"
-                  size="lg"
-                >
-                  {joining ? "Joining..." : "Join Trip Now"}
-                  <ArrowRight className="h-4 w-4" />
-                </Button>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-ink">
+                Secret Join Passcode
+              </label>
+              <div className="relative">
+                <KeyRound className="absolute left-3 top-3 h-4 w-4 text-muted" />
+                <Input
+                  type="password"
+                  required
+                  value={secretCode}
+                  onChange={(e) => setSecretCode(e.target.value)}
+                  placeholder="Enter secret passcode"
+                  className="pl-9"
+                />
               </div>
-            ) : (
-              <div className="mt-5 space-y-2.5">
-                <Link
-                  to={`/register?next=${encodeURIComponent(`/join/${code}`)}`}
-                  className="block"
-                >
-                  <Button className="w-full" size="lg">
-                    Sign Up & Auto-Join
-                    <ArrowRight className="h-4 w-4" />
-                  </Button>
-                </Link>
-                <Link
-                  to={`/login?next=${encodeURIComponent(`/join/${code}`)}`}
-                  className="block"
-                >
-                  <Button variant="outline" className="w-full">
-                    Already have an account? Sign In
-                  </Button>
-                </Link>
+            </div>
+
+            {isAuthed && (
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-ink">
+                  Your Display Name
+                </label>
+                <Input
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  placeholder="Your name"
+                />
               </div>
             )}
-          </Card>
-        )}
+
+            <Button
+              type="submit"
+              disabled={joining}
+              className="w-full"
+              size="lg"
+            >
+              <Lock className="h-4 w-4" />
+              {joining ? "Decrypting & Verifying..." : "Verify & Join Trip"}
+              <ArrowRight className="h-4 w-4" />
+            </Button>
+          </form>
+
+          {!isAuthed && supabase && (
+            <div className="mt-4 border-t border-border pt-3 text-center text-xs text-muted">
+              You must sign in to complete joining.{" "}
+              <Link
+                to="/login"
+                state={{ from: "/join" }}
+                className="font-semibold text-brand hover:underline"
+              >
+                Sign in here
+              </Link>
+            </div>
+          )}
+        </Card>
       </div>
     </div>
   );
