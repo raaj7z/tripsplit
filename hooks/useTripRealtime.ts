@@ -51,6 +51,11 @@ export function useTripRealtime(tripId: string) {
         { event: "*", schema: "public", table: "trips", filter: `id=eq.${tripId}` },
         invalidate
       )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "trip_messages", filter: `trip_id=eq.${tripId}` },
+        invalidate
+      )
       .subscribe();
 
     return () => {

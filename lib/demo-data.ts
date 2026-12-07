@@ -303,5 +303,28 @@ export function createInitialDemoBundle(): TripBundle {
     },
   ];
 
-  return { trip, members, stops, expenses, splits, activity };
+  const messages = [
+    {
+      id: "msg-1",
+      trip_id: DEMO_TRIP_ID,
+      sender_name: "Aman",
+      sender_type: "user" as const,
+      content: "Hey crew! Drop any tickets, meals, or cab bills right here and TripSplit AI will split them automatically.",
+      expense_id: null,
+      metadata: null,
+      created_at: "2026-12-04T11:00:00Z",
+    },
+    {
+      id: "msg-2",
+      trip_id: DEMO_TRIP_ID,
+      sender_name: "TripSplit AI",
+      sender_type: "ai" as const,
+      content: 'Try typing: "I paid 900 for train tickets" or "Riya paid 1200 for dinner split between Aman and Riya". Temporal late-joiner rules apply automatically!',
+      expense_id: null,
+      metadata: null,
+      created_at: "2026-12-04T11:01:00Z",
+    },
+  ];
+
+  return { trip, members, stops, expenses, splits, activity, messages };
 }

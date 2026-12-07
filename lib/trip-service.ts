@@ -12,6 +12,7 @@ import type {
   Trip,
   TripBundle,
   TripMember,
+  TripMessage,
 } from "@/types";
 
 const DEMO_STORAGE_KEY = "tripsplit_demo_rajasthan_v1";
@@ -56,13 +57,15 @@ export async function fetchTripBundle(tripId: string): Promise<TripBundle> {
     return loadDemoBundle();
   }
 
-  const [tripRes, membersRes, stopsRes, expensesRes, feedRes] = await Promise.all([
-    supabase.from("trips").select("*").eq("id", tripId).single(),
-    supabase.from("trip_members").select("*").eq("trip_id", tripId).order("joined_at", { ascending: true }),
-    supabase.from("stops").select("*").eq("trip_id", tripId).order("position", { ascending: true }),
-    supabase.from("expenses").select("*").eq("trip_id", tripId).order("expense_date", { ascending: false }).order("created_at", { ascending: false }),
-    supabase.from("activity_feed").select("*").eq("trip_id", tripId).order("created_at", { ascending: false }).limit(20),
-  ]);
+  const [tripRes, membersRes, stopsRes, expensesRes, feedRes, messagesRes] =
+    await Promise.all([
+      supabase.from("trips").select("*").eq("id", tripId).single(),
+      supabase.from("trip_members").select("*").eq("trip_id", tripId).order("joined_at", { ascending: true }),
+      supabase.from("stops").select("*").eq("trip_id", tripId).order("position", { ascending: true }),
+      supabase.from("expenses").select("*").eq("trip_id", tripId).order("expense_date", { ascending: false }).order("created_at", { ascending: false }),
+      supabase.from("activity_feed").select("*").eq("trip_id", tripId).order("created_at", { ascending: false }).limit(20),
+      supabase.from("trip_messages").select("*").eq("trip_id", tripId).order("created_at", { ascending: true }).limit(100),
+    ]);
 
   if (tripRes.error || !tripRes.data) {
     throw new Error(tripRes.error?.message ?? "Trip not found");
@@ -86,6 +89,7 @@ export async function fetchTripBundle(tripId: string): Promise<TripBundle> {
     expenses,
     splits,
     activity: feedRes.data ?? [],
+    messages: (messagesRes.data ?? []) as TripMessage[],
   };
 }
 
@@ -362,7 +366,7 @@ export async function createExpense(
     splits: { member_id: string; amount: number; override_eligible: boolean }[];
     receiptFile?: File | null;
   }
-): Promise<{ queuedOffline: boolean }> {
+): Promise<{ queuedOffline: boolean; expenseId: string | null }> {
   const supabase = createClient();
 
   let receiptUrl: string | null = null;
@@ -404,7 +408,7 @@ export async function createExpense(
     bundle.expenses.unshift(expense);
     bundle.splits.push(...splitRows);
     saveDemoBundle(bundle);
-    return { queuedOffline: false };
+    return { queuedOffline: false, expenseId: expId };
   }
 
   // Offline queueing when disconnected
@@ -425,7 +429,7 @@ export async function createExpense(
       splits: input.splits,
       queued_at: new Date().toISOString(),
     });
-    return { queuedOffline: true };
+    return { queuedOffline: true, expenseId: null };
   }
 
   if (input.receiptFile) {
@@ -475,7 +479,7 @@ export async function createExpense(
     if (splitErr) throw new Error(splitErr.message);
   }
 
-  return { queuedOffline: false };
+  return { queuedOffline: false, expenseId: exp.id as string };
 }
 
 export async function updateExpense(
@@ -619,6 +623,51 @@ export async function updateTripStatus(
 
   const { error } = await supabase.from("trips").update({ status }).eq("id", tripId);
   if (error) throw new Error(error.message);
+}
+
+export async function sendTripMessage(
+  tripId: string,
+  input: {
+    senderName: string;
+    senderType: "user" | "ai";
+    content: string;
+    expenseId?: string | null;
+    metadata?: TripMessage["metadata"];
+  }
+): Promise<TripMessage> {
+  const supabase = createClient();
+
+  if (isDemoTripId(tripId) || !supabase) {
+    const bundle = loadDemoBundle();
+    const msg: TripMessage = {
+      id: `msg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      trip_id: tripId,
+      sender_name: input.senderName,
+      sender_type: input.senderType,
+      content: input.content,
+      expense_id: input.expenseId ?? null,
+      metadata: input.metadata ?? null,
+      created_at: new Date().toISOString(),
+    };
+    bundle.messages = [...(bundle.messages ?? []), msg];
+    saveDemoBundle(bundle);
+    return msg;
+  }
+
+  const { data, error } = await supabase
+    .from("trip_messages")
+    .insert({
+      trip_id: tripId,
+      sender_name: input.senderName,
+      sender_type: input.senderType,
+      content: input.content,
+      expense_id: input.expenseId ?? null,
+      metadata: input.metadata ?? null,
+    })
+    .select("*")
+    .single();
+  if (error || !data) throw new Error(error?.message ?? "Failed to send message");
+  return data as TripMessage;
 }
 
 function fileToDataUrl(file: File): Promise<string> {

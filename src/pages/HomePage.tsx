@@ -148,6 +148,12 @@ export default function HomePage() {
                     ₹19,600
                   </span>
                 </div>
+                <div className="flex items-center justify-between rounded-lg bg-emerald-50 px-3 py-2 text-xs">
+                  <span className="font-medium text-emerald-800">Min-Transaction Settlement</span>
+                  <span className="font-bold text-emerald-700">
+                    7 expenses → 3 transfers
+                  </span>
+                </div>
               </div>
               <Link
                 to="/demo"
@@ -182,6 +188,10 @@ export default function HomePage() {
           })}
         </section>
       </main>
+
+      <footer className="border-t border-border bg-white py-6 text-center text-xs text-muted">
+        Built with React, TypeScript, Supabase &amp; Leaflet · TripSplit
+      </footer>
     </div>
   );
 }

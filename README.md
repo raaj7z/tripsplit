@@ -2,94 +2,106 @@
 
 **Collaborative Group Trip Planner with Multi-Stop Routes & Smart Expense Settlement**
 
-Built as a solo entry for **GDG IIT Patna × Hack2Skill**. TripSplit unifies multi-stop route planning, temporal group expense splitting (late joiners & early leavers), real-time presence, offline queueing, and minimum-transaction debt settlement in a single mobile-first web app.
+Built for **GDG IIT Patna × Hack2Skill**. TripSplit unifies multi-stop route planning, temporal group expense splitting (late joiners & early leavers), real-time presence, offline queueing, and minimum-transaction debt settlement in a mobile-first web app.
 
 ---
 
-## Core Features
+## Architecture Overview
 
-- **Multi-User Collaboration**: Shareable `/join/[code]` invite links, `admin` and `member` roles, live Supabase Presence avatars, and Broadcast activity feed.
-- **Multi-Stop Itinerary & Map**: Ordered `Origin → Stops → Destination` timeline with insert-between-stops, reordering, per-leg travel modes (`car`, `bus`, `train`, `flight`, `bike`, `walk`), Nominatim place autocomplete, and dynamic Leaflet.js route map with color-coded polylines.
-- **Temporal Expense Splitting**: Automatic late-joiner (`joined_at`) and early-leaver (`left_at`) eligibility filtering with optional per-member admin override, equal rounding-safe splits (`computeEqualSplits`), exact custom splits (`validateExactSplits`), fixed upfront costs, and receipt image uploads.
-- **Live Net Balances**: Instant recalculation after every expense mutation with TanStack Query + Supabase Realtime CDC.
-- **End-of-Trip Analytics & Settlement**:
-  - Total trip spend, per-person average, duration, and transfer count
-  - Recharts Category Donut chart & Day-wise Spending Bar chart
-  - Paid vs Consumed vs Net breakdown table
-  - Minimum-transaction debt simplification plan (`minimizeTransactions`)
-
-## Extra Capabilities Implemented
-
-- **Leaflet Route Map + Nominatim Geocoding** (zero API keys)
-- **Supabase Presence Avatars & Broadcast Activity Feed**
-- **Offline Expense Queue (IndexedDB)** with automatic flush on reconnect & `<OfflineBanner>`
-- **Page Visibility Auto-Refresh** + **Vibration API** feedback on submit/copy
-- **Multi-Currency Expense Entry** via live **Frankfurter API** ECB rates (`convertToBase`)
-- **AI Trip Wrap-Up** (`/api/trip-summary` using `claude-sonnet-4-6`, with deterministic fallback if no API key is configured)
-- **Web Share API** + **One-Tap Clipboard Copy** for invite links and settlement transactions
-- **CSV Export** (`lib/export.ts`) & **Print Stylesheet** (`@media print`)
-- **Budget Progress Tracker** & **Shareable Read-Only Trip View** (`/trips/[tripId]/view`)
-- **PWA Manifest & Service Worker** (`public/manifest.json`, `public/sw.js`)
-- **Interactive No-Login Demo** (`/demo`) preloaded with the Rajasthan Royal Circuit scenario
-
----
-
-## Tech Stack
-
-| Layer | Technology |
-| --- | --- |
-| Framework | React 18 + TypeScript + Vite 5 + React Router v6 |
-| Database / Auth / Realtime / Storage | Supabase |
-| Styling & UI | Tailwind CSS + Radix UI primitives |
-| State & Sync | TanStack Query v5 |
-| Charts & Maps | Recharts + Leaflet.js + OpenStreetMap |
-| FX & Geocoding | Frankfurter API + Nominatim |
-| AI Summary | Anthropic `claude-sonnet-4-6` via Vercel Function (`api/trip-summary.ts`) |
-| PWA | Web App Manifest + Service Worker (`public/sw.js`) |
-
----
-
-## How Temporal (Late-Joiner / Early-Leaver) Logic Works
-
-Implemented deterministically in `lib/temporal.ts`:
-- Each member records `joined_at` and optional `left_at` timestamps.
-- `isMemberEligibleForExpense(member, expenseDate, overrideEligible)` compares normalized calendar dates:
-  - If `expenseDate < joined_at` → ineligible (late joiner excluded from prior expenses).
-  - If `left_at` is set and `expenseDate > left_at` → ineligible (early leaver excluded from subsequent expenses).
-  - Admins can explicitly toggle `override_eligible = true` per member in the Expense Sheet.
-
-## How Settlement Math Works
-
-Implemented deterministically in `lib/splitting.ts` and `lib/settlement.ts` (zero LLM involvement):
-1. **Rounding-safe Equal Splits (`computeEqualSplits`)**: Converts total to integer cents, distributes `floor(totalCents / n)` to all selected members, and assigns the remaining `1` cent to the first `remainder` members so shares always sum strictly to `total`.
-2. **Net Balances (`computeNetBalances`)**: Sums `amount_in_base` paid by each member minus the sum of their `expense_splits`.
-3. **Greedy Debt Minimization (`minimizeTransactions`)**: Separates net creditors and net debtors, sorts descending by magnitude, and greedily matches the largest debtor with the largest creditor in $O(n \log n)$ time—collapsing circular chains (`A → B → C → A`) automatically.
-
----
-
-## Setup & Environment Variables
-
-1. Copy `.env.example` to `.env.local` and fill in your keys:
-
-```env
-NEXT_PUBLIC_SUPABASE_URL=
-NEXT_PUBLIC_SUPABASE_ANON_KEY=
-SUPABASE_SERVICE_ROLE_KEY=
-ANTHROPIC_API_KEY=
+```mermaid
+flowchart LR
+  UI["React 18 + Vite + Tailwind SPA"] -->|"Auth / Postgres / Realtime / Storage"| Supa["Supabase"]
+  UI -->|"Interactive No-Login Sandbox"| Demo["LocalStorage Demo Engine"]
+  UI -->|"Offline Expense Writes"| IDB["IndexedDB Queue"]
+  UI -->|"FX Rates"| FX["Frankfurter API"]
+  UI -->|"Geocoding & Map Tiles"| OSM["Nominatim + Leaflet OSM"]
+  UI -->|"POST /api/trip-summary"| Fn["Vercel Serverless Function"]
+  Fn -->|"3-Sentence Narrative"| Claude["Anthropic claude-sonnet-4-6"]
 ```
 
-2. Run `supabase/migrations/001_initial.sql` (and optionally `supabase/seed.sql`) in your Supabase SQL Editor.
-3. Install dependencies and start the app:
+---
+
+## Core Features & Edge-Case Coverage
+
+| Requirement | Implementation |
+| --- | --- |
+| **Multi-User Collaboration** | Shareable `/join/[code]` invite links, `admin` & `member` roles, live Supabase Presence avatars, Broadcast activity feed |
+| **Multi-Stop Route & Map** | Ordered `Origin → Stops → Destination` timeline, insert-after-stop re-indexing, reorder, per-leg travel modes (`car`, `bus`, `train`, `flight`, `bike`, `walk`), Nominatim autocomplete, Leaflet OSM map |
+| **Temporal Expense Logic** | Automatic late-joiner (`joined_at`) & early-leaver (`left_at`) filtering via `eligibleMemberIds()`, plus admin per-member override |
+| **Rounding-Safe & Exact Splits** | `computeEqualSplits()` distributes remainder cents to first $N$ members; `validateExactSplits()` enforces exact sum |
+| **Minimum-Transaction Settle** | `computeNetBalances()` + greedy $O(n \log n)$ `minimizeTransactions()` collapses circular debts (`A → B → C → A`) automatically |
+| **Live Balances & Search** | Reactive TanStack Query invalidation, category/text search on expenses, expandable per-member splits, edit/delete expense, receipt image preview |
+| **Post-Trip Analytics** | Recharts Category Donut & Day-wise Bar charts, Paid vs Consumed table, budget progress bar, CSV export, `@media print`, Web Share API, AI summary |
+
+### Extra Capabilities
+
+- **AI Group Chat Bill Splitter** (`#chat`, [`api/chat-expense.ts`](api/chat-expense.ts)): Shared crew chat where typing `"I paid 900 for train tickets"` or `"Riya paid 1200 for dinner split between Aman and Riya"` automatically extracts the expense via Claude / deterministic NLP, applies temporal eligibility + FX conversion, splits the bill deterministically, and updates the database with one-click Undo.
+- **Interactive No-Login Demo** (`/demo`): Prefilled **Rajasthan Royal Circuit** trip (`New Delhi → Jaipur → Ajmer → Pushkar → Udaipur`, Aman + Riya + Karan on Day 1, Neha joining Day 4).
+- **Offline Queue + Auto-Flush**: Queues expenses in IndexedDB when offline and syncs on reconnect (`<OfflineBanner>`).
+- **Multi-Currency Expenses**: Live ECB conversion via Frankfurter API with 1-hour cache and offline fallback.
+- **Shareable Read-Only View** (`/trips/[tripId]/view`): Public trip & itinerary view with zero edit controls.
+- **PWA Support**: Web App Manifest (`public/manifest.json`) & Service Worker (`public/sw.js`).
+- **Security Hardening**: Non-recursive `SECURITY DEFINER` RLS policies, `join_trip_by_code` RPC preventing role escalation, DOM-safe Leaflet marker popups (XSS-safe), CSV formula-injection neutralization, AI payload sanitization, and Vercel security headers.
+
+---
+
+## Deterministic Math Explained
+
+### 1. Late-Joiner / Early-Leaver Eligibility (`lib/temporal.ts`)
+- Every `trip_members` row stores `joined_at` and optional `left_at`.
+- `isMemberEligibleForExpense(member, expenseDate, overrideEligible)` compares normalized calendar dates:
+  - `expenseDate < joined_at` → excluded automatically.
+  - `left_at` set and `expenseDate > left_at` → excluded automatically.
+  - Admins can toggle `override_eligible = true` per member in `ExpenseSheet`.
+
+### 2. Debt Minimization (`lib/splitting.ts`, `lib/settlement.ts`)
+- Financial math is **100% deterministic TypeScript** (the LLM never calculates money).
+- `computeEqualSplits(total, memberIds)` converts totals to integer cents, distributes `floor(totalCents / n)`, and allocates the remainder cents so shares always sum strictly to `total`.
+- `minimizeTransactions(balances, members)` sorts net creditors and net debtors descending and greedily settles the largest pairs, eliminating circular chains and minimizing total transfers.
+
+---
+
+## Database Setup (Supabase)
+
+To enable persistent multi-user auth, Postgres storage, Realtime sync, Presence, and receipt photo uploads:
+
+1. Create a free project at [supabase.com](https://supabase.com).
+2. Open **SQL Editor** and run [`supabase/migrations/001_initial.sql`](supabase/migrations/001_initial.sql) — this creates:
+   - Tables: `trips`, `trip_members`, `stops`, `expenses`, `expense_splits`, `activity_feed`, `trip_messages`
+   - Helper functions & RPCs: `is_trip_member`, `is_active_trip_member`, `is_trip_admin`, `get_trip_preview_by_code`, `join_trip_by_code`
+   - Hardened RLS policies + Realtime publication + `receipts` public storage bucket (5 MB image limit).
+3. *(Optional)* Run [`supabase/seed.sql`](supabase/seed.sql) in the SQL Editor to seed the **Rajasthan Royal Circuit** demo trip in Postgres.
+4. Enable **Email/Password** (and optionally Magic Link) under **Authentication → Providers**.
+5. Copy your keys from **Project Settings → API** into `.env.local` (for local) or Vercel Environment Variables:
+
+```env
+NEXT_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
+NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
+SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
+ANTHROPIC_API_KEY=sk-ant-...   # optional (deterministic summary fallback works without it)
+```
+
+> **Note:** Even with zero Supabase/Anthropic environment variables configured, `/demo` works fully out-of-the-box for evaluation and testing.
+
+---
+
+## Deploying to Vercel
+
+This repository is Vercel-ready via [`vercel.json`](vercel.json) and [`api/trip-summary.ts`](api/trip-summary.ts):
+
+1. Push the repository to GitHub.
+2. Go to [vercel.com/new](https://vercel.com/new) and import the repository.
+3. Framework preset is automatically configured as **Vite** (`npm run build` → `dist/`).
+4. Add `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, and optionally `ANTHROPIC_API_KEY` under **Project Settings → Environment Variables**.
+5. Click **Deploy**.
+
+---
+
+## Local Development & Testing
 
 ```bash
 npm install
-npm run dev
+npm run dev      # Starts Vite + local /api/trip-summary & /api/chat-expense middleware at http://localhost:3000
+npm test         # Runs 11 deterministic edge-case, NLP, & security tests
+npm run build    # Runs tsc --noEmit + vite build
 ```
-
-4. Run deterministic core math & edge-case tests:
-
-```bash
-npm test
-```
-
-> **Evaluators:** Visit `/demo` for the prefilled **Rajasthan Royal Circuit** trip (Aman, Riya, Karan on Day 1; Neha joining Day 4) with zero login required.

@@ -93,6 +93,25 @@ export interface ActivityFeedItem {
   created_at: string;
 }
 
+export interface TripMessage {
+  id: string;
+  trip_id: string;
+  sender_name: string;
+  sender_type: "user" | "ai";
+  content: string;
+  expense_id: string | null;
+  metadata: {
+    title?: string;
+    amount?: number;
+    currency?: string;
+    amount_in_base?: number;
+    category?: ExpenseCategory;
+    paid_by_name?: string;
+    split_summary?: { name: string; amount: number }[];
+  } | null;
+  created_at: string;
+}
+
 export interface TripBundle {
   trip: Trip;
   members: TripMember[];
@@ -100,4 +119,5 @@ export interface TripBundle {
   expenses: Expense[];
   splits: ExpenseSplit[];
   activity: ActivityFeedItem[];
+  messages: TripMessage[];
 }

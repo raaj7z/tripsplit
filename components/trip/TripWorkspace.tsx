@@ -21,6 +21,9 @@ import {
   ChevronUp,
   Image as ImageIcon,
   X,
+  Search,
+  ArrowRight,
+  MessageSquareText,
 } from "lucide-react";
 import {
   fetchTripBundle,
@@ -39,7 +42,7 @@ import {
 } from "@/lib/trip-service";
 import { computeNetBalances } from "@/lib/settlement";
 import { formatMoney } from "@/lib/currency";
-import { EXPENSE_CATEGORIES, formatShortDate } from "@/lib/utils";
+import { EXPENSE_CATEGORIES, TRAVEL_MODES, formatShortDate } from "@/lib/utils";
 import { useOffline } from "@/hooks/useOffline";
 import { usePresence } from "@/hooks/usePresence";
 import { useActivityFeed } from "@/hooks/useActivityFeed";
@@ -57,11 +60,12 @@ import { BalanceCard } from "@/components/expense/BalanceCard";
 import { CategoryBadge } from "@/components/expense/CategoryBadge";
 import { ExpenseSheet } from "@/components/expense/ExpenseSheet";
 import { SettlementView } from "@/components/settle/SettlementView";
-import type { Expense, Stop, TravelMode } from "@/types";
+import { TripChatPanel } from "@/components/chat/TripChatPanel";
+import type { Expense, ExpenseCategory, Stop, TravelMode } from "@/types";
 
 const LeafletMap = lazy(() => import("./LeafletMap"));
 
-type TabKey = "overview" | "route" | "expenses" | "settle";
+type TabKey = "overview" | "route" | "expenses" | "chat" | "settle";
 
 export function TripWorkspace({
   tripId,
@@ -79,6 +83,10 @@ export function TripWorkspace({
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
   const [expandedExpenseId, setExpandedExpenseId] = useState<string | null>(null);
   const [receiptModalUrl, setReceiptModalUrl] = useState<string | null>(null);
+  const [expenseQuery, setExpenseQuery] = useState("");
+  const [expenseCategoryFilter, setExpenseCategoryFilter] = useState<
+    ExpenseCategory | "all"
+  >("all");
   const [newMemberName, setNewMemberName] = useState("");
   const [newMemberJoinDate, setNewMemberJoinDate] = useState(
     new Date().toISOString().slice(0, 10)
@@ -92,7 +100,7 @@ export function TripWorkspace({
   useEffect(() => {
     const syncFromHash = () => {
       const h = window.location.hash.replace("#", "") as TabKey;
-      if (["overview", "route", "expenses", "settle"].includes(h)) {
+      if (["overview", "route", "expenses", "chat", "settle"].includes(h)) {
         setActiveTab(h);
       }
     };
@@ -156,15 +164,29 @@ export function TripWorkspace({
     return bundle.expenses.reduce((s, e) => s + Number(e.amount_in_base), 0);
   }, [bundle]);
 
-  const groupedExpenses = useMemo(() => {
+  const filteredExpenses = useMemo(() => {
     if (!bundle) return [];
+    const q = expenseQuery.trim().toLowerCase();
+    return bundle.expenses.filter((e) => {
+      if (expenseCategoryFilter !== "all" && e.category !== expenseCategoryFilter) {
+        return false;
+      }
+      if (q) {
+        const hay = `${e.title} ${e.notes ?? ""}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [bundle, expenseQuery, expenseCategoryFilter]);
+
+  const groupedExpenses = useMemo(() => {
     const groups: Record<string, Expense[]> = {};
-    for (const e of bundle.expenses) {
+    for (const e of filteredExpenses) {
       groups[e.expense_date] = groups[e.expense_date] ?? [];
       groups[e.expense_date].push(e);
     }
     return Object.entries(groups).sort(([a], [b]) => b.localeCompare(a));
-  }, [bundle]);
+  }, [filteredExpenses]);
 
   if (isLoading) {
     return (
@@ -199,7 +221,7 @@ export function TripWorkspace({
     );
   }
 
-  const { trip, members, stops, expenses, splits } = bundle;
+  const { trip, members, stops, expenses, splits, messages = [] } = bundle;
   const effectiveReadOnly = readOnly || trip.status === "closed";
   const memberById = Object.fromEntries(members.map((m) => [m.id, m]));
   const joinUrl =
@@ -305,10 +327,16 @@ export function TripWorkspace({
     invalidate();
   }
 
-  const tabs: { key: TabKey; label: string; icon: typeof LayoutDashboard }[] = [
+  const tabs: {
+    key: TabKey;
+    label: string;
+    icon: typeof LayoutDashboard;
+    badge?: number;
+  }[] = [
     { key: "overview", label: "Overview", icon: LayoutDashboard },
-    { key: "route", label: "Route", icon: MapIcon },
-    { key: "expenses", label: "Expenses", icon: Receipt },
+    { key: "route", label: "Route", icon: MapIcon, badge: stops.length },
+    { key: "expenses", label: "Expenses", icon: Receipt, badge: expenses.length },
+    { key: "chat", label: "AI Chat", icon: MessageSquareText, badge: messages.length },
     { key: "settle", label: "Settle", icon: Scale },
   ];
 
@@ -345,7 +373,9 @@ export function TripWorkspace({
       )}
 
       {/* Top Trip Header */}
-      <div className="rounded-2xl border border-border bg-white p-5 shadow-sm">
+      <div className="overflow-hidden rounded-2xl border border-border bg-white shadow-sm">
+        <div className="h-1.5 w-full bg-gradient-to-r from-brand via-sky-400 to-accent" />
+        <div className="p-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <div className="flex flex-wrap items-center gap-2">
@@ -417,10 +447,22 @@ export function TripWorkspace({
                 }`}
               >
                 <Icon className="h-4 w-4" />
-                {t.label}
+                <span>{t.label}</span>
+                {t.badge !== undefined && (
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                      active
+                        ? "bg-white/20 text-white"
+                        : "bg-slate-100 text-muted"
+                    }`}
+                  >
+                    {t.badge}
+                  </span>
+                )}
               </button>
             );
           })}
+        </div>
         </div>
       </div>
 
@@ -436,20 +478,64 @@ export function TripWorkspace({
               <p className="mt-1 text-4xl font-black tabular-nums text-brand">
                 {formatMoney(totalSpend, trip.currency)}
               </p>
-              <p className="mt-1 text-xs text-muted">
-                {expenses.length} expense(s) logged
-              </p>
+              {trip.budget && Number(trip.budget) > 0 ? (
+                <div className="mt-2 space-y-1">
+                  <div className="flex items-center justify-between text-[11px] font-medium text-muted">
+                    <span>Budget {formatMoney(Number(trip.budget), trip.currency)}</span>
+                    <span>{Math.round((totalSpend / Number(trip.budget)) * 100)}%</span>
+                  </div>
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-sky-100">
+                    <div
+                      className={`h-full rounded-full ${
+                        totalSpend / Number(trip.budget) < 0.8
+                          ? "bg-positive"
+                          : totalSpend <= Number(trip.budget)
+                            ? "bg-amber-500"
+                            : "bg-negative"
+                      }`}
+                      style={{
+                        width: `${Math.min(100, Math.round((totalSpend / Number(trip.budget)) * 100))}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              ) : (
+                <p className="mt-1 text-xs text-muted">
+                  {expenses.length} expense(s) logged
+                </p>
+              )}
             </Card>
             <Card>
-              <p className="text-xs font-bold uppercase tracking-wider text-muted">
-                Planned Stops
-              </p>
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-bold uppercase tracking-wider text-muted">
+                  Planned Stops
+                </p>
+                <button
+                  type="button"
+                  onClick={() => switchTab("route")}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-brand hover:underline"
+                >
+                  Open Map
+                  <ArrowRight className="h-3 w-3" />
+                </button>
+              </div>
               <p className="mt-1 text-3xl font-black tabular-nums text-ink">
                 {stops.length}
               </p>
-              <p className="mt-1 text-xs text-muted">
-                {stops.map((s) => s.name).join(" → ") || "No stops yet"}
-              </p>
+              <div className="mt-1.5 flex flex-wrap items-center gap-1 text-xs text-muted">
+                {[...stops]
+                  .sort((a, b) => a.position - b.position)
+                  .map((s, i) => (
+                    <span key={s.id} className="inline-flex items-center gap-1">
+                      {i > 0 && (
+                        <span>
+                          {TRAVEL_MODES[s.travel_mode_from_prev ?? "car"]?.emoji ?? "→"}
+                        </span>
+                      )}
+                      <span className="font-medium text-ink">{s.name}</span>
+                    </span>
+                  ))}
+              </div>
             </Card>
             <Card>
               <p className="text-xs font-bold uppercase tracking-wider text-muted">
@@ -585,10 +671,14 @@ export function TripWorkspace({
       {/* TAB 3: EXPENSES */}
       {activeTab === "expenses" && (
         <div className="space-y-5">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-lg font-bold text-ink">
-                Expenses ({expenses.length})
+                Expenses ({filteredExpenses.length}
+                {filteredExpenses.length !== expenses.length
+                  ? ` of ${expenses.length}`
+                  : ""}
+                )
               </h2>
               <p className="text-xs text-muted">
                 Tap an expense to inspect per-member splits
@@ -606,6 +696,48 @@ export function TripWorkspace({
               </Button>
             )}
           </div>
+
+          {expenses.length > 0 && (
+            <div className="space-y-2.5 rounded-xl border border-border bg-white p-3.5">
+              <div className="relative">
+                <Search className="absolute left-3 top-3 h-4 w-4 text-muted" />
+                <Input
+                  value={expenseQuery}
+                  onChange={(e) => setExpenseQuery(e.target.value)}
+                  placeholder="Search expenses by title or notes..."
+                  className="pl-9"
+                />
+              </div>
+              <div className="flex gap-2 overflow-x-auto pb-0.5">
+                <button
+                  type="button"
+                  onClick={() => setExpenseCategoryFilter("all")}
+                  className={`shrink-0 rounded-full border px-3 py-1 text-xs font-semibold transition ${
+                    expenseCategoryFilter === "all"
+                      ? "border-brand bg-brand text-white"
+                      : "border-border bg-surface text-ink hover:bg-slate-100"
+                  }`}
+                >
+                  All
+                </button>
+                {Object.entries(EXPENSE_CATEGORIES).map(([key, info]) => (
+                  <button
+                    type="button"
+                    key={key}
+                    onClick={() => setExpenseCategoryFilter(key as ExpenseCategory)}
+                    className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-3 py-1 text-xs font-semibold transition ${
+                      expenseCategoryFilter === key
+                        ? "border-brand bg-sky-50 text-brand"
+                        : "border-border bg-surface text-ink hover:bg-slate-100"
+                    }`}
+                  >
+                    <span>{info.emoji}</span>
+                    <span>{info.label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           {groupedExpenses.length === 0 ? (
             <Card className="border-dashed text-center">
@@ -785,7 +917,22 @@ export function TripWorkspace({
         </div>
       )}
 
-      {/* TAB 4: SETTLE */}
+      {/* TAB 4: AI GROUP CHAT */}
+      {activeTab === "chat" && (
+        <TripChatPanel
+          trip={trip}
+          members={members}
+          messages={messages}
+          defaultSenderName={actorName}
+          readOnly={effectiveReadOnly}
+          onExpenseMutated={async (actor, evType, payload) => {
+            await broadcastEvent(actor, evType, payload);
+            invalidate();
+          }}
+        />
+      )}
+
+      {/* TAB 5: SETTLE */}
       {activeTab === "settle" && (
         <SettlementView
           trip={trip}
@@ -814,7 +961,7 @@ export function TripWorkspace({
       )}
 
       {/* Mobile Bottom Nav */}
-      <nav className="no-print fixed bottom-0 left-0 right-0 z-30 grid grid-cols-4 border-t border-border bg-white/95 backdrop-blur md:hidden">
+      <nav className="no-print fixed bottom-0 left-0 right-0 z-30 grid grid-cols-5 border-t border-border bg-white/95 backdrop-blur md:hidden">
         {tabs.map((t) => {
           const Icon = t.icon;
           const active = activeTab === t.key;

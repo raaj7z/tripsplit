@@ -6,6 +6,7 @@ import { computeNetBalances, minimizeTransactions } from "../lib/settlement.ts";
 import { escapeCsv } from "../lib/export.ts";
 import { sanitizeSummaryInput } from "../lib/summary-helper.ts";
 import { createInitialDemoBundle } from "../lib/demo-data.ts";
+import { parseExpenseDeterministically } from "../lib/chat-expense-parser.ts";
 
 test("Edge Case 1: Person joins mid-trip is excluded from earlier expenses unless overridden", () => {
   const members = [
@@ -123,4 +124,33 @@ test("Demo Integrity: Rajasthan bundle net balances sum to zero and settle clean
   assert.equal(Math.round(netSum * 100) / 100, 0);
   const txns = minimizeTransactions(balances, demo.members);
   assert.equal(txns.length > 0 && txns.length < demo.members.length, true);
+});
+
+test("TripChat AI Parser: extracts payer, amount, currency, category, and subset split", () => {
+  const parsed = parseExpenseDeterministically(
+    "Riya paid ₹1200 for dinner split between Aman and Riya",
+    "Aman",
+    ["Aman", "Riya", "Karan", "Neha"],
+    "INR",
+    "2026-12-04"
+  );
+  assert.equal(parsed.isExpense, true);
+  assert.equal(parsed.amount, 1200);
+  assert.equal(parsed.currency, "INR");
+  assert.equal(parsed.category, "food");
+  assert.equal(parsed.paidByName, "Riya");
+  assert.deepEqual(parsed.splitAmongNames, ["Aman", "Riya"]);
+
+  const usdParsed = parseExpenseDeterministically(
+    "I paid $25 for train tickets",
+    "Karan",
+    ["Aman", "Riya", "Karan"],
+    "INR",
+    "2026-12-04"
+  );
+  assert.equal(usdParsed.isExpense, true);
+  assert.equal(usdParsed.amount, 25);
+  assert.equal(usdParsed.currency, "USD");
+  assert.equal(usdParsed.category, "transport");
+  assert.equal(usdParsed.paidByName, "Karan");
 });

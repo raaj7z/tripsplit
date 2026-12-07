@@ -97,6 +97,20 @@ CREATE TABLE IF NOT EXISTS activity_feed (
 );
 
 -- ═══════════════════════════════════════
+-- TRIP_MESSAGES (shared trip chat + AI expense actions)
+-- ═══════════════════════════════════════
+CREATE TABLE IF NOT EXISTS trip_messages (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  trip_id     uuid NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+  sender_name text NOT NULL CHECK (char_length(trim(sender_name)) BETWEEN 1 AND 80),
+  sender_type text NOT NULL DEFAULT 'user' CHECK (sender_type IN ('user', 'ai')),
+  content     text NOT NULL CHECK (char_length(trim(content)) BETWEEN 1 AND 2000),
+  expense_id  uuid REFERENCES expenses(id) ON DELETE SET NULL,
+  metadata    jsonb,
+  created_at  timestamptz DEFAULT now()
+);
+
+-- ═══════════════════════════════════════
 -- RLS HELPER FUNCTIONS (SECURITY DEFINER prevents recursion)
 -- ═══════════════════════════════════════
 CREATE OR REPLACE FUNCTION is_trip_member(p_trip_id uuid)
@@ -317,10 +331,18 @@ DROP POLICY IF EXISTS feed_insert ON activity_feed;
 CREATE POLICY feed_insert ON activity_feed FOR INSERT
   WITH CHECK (is_active_trip_member(trip_id));
 
+ALTER TABLE trip_messages ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS messages_select ON trip_messages;
+CREATE POLICY messages_select ON trip_messages FOR SELECT
+  USING (is_trip_member(trip_id) OR is_demo_trip(trip_id));
+DROP POLICY IF EXISTS messages_insert ON trip_messages;
+CREATE POLICY messages_insert ON trip_messages FOR INSERT
+  WITH CHECK (is_active_trip_member(trip_id));
+
 -- ═══════════════════════════════════════
 -- REALTIME PUBLICATION
 -- ═══════════════════════════════════════
-ALTER PUBLICATION supabase_realtime ADD TABLE expenses, expense_splits, stops, trip_members, activity_feed;
+ALTER PUBLICATION supabase_realtime ADD TABLE expenses, expense_splits, stops, trip_members, activity_feed, trip_messages;
 
 -- ═══════════════════════════════════════
 -- STORAGE BUCKET FOR RECEIPTS
