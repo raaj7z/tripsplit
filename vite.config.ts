@@ -6,12 +6,18 @@ import tripSummaryHandler from "./api/trip-summary";
 import chatExpenseHandler from "./api/chat-expense";
 import inviteTokenHandler from "./api/invite-token";
 import ghostOpHandler from "./api/ghostop-auth";
+import verifyEmailOtpHandler from "./api/verify-email-otp";
 
 const MAX_BODY_BYTES = 32 * 1024;
 
 function adaptHandler(
   handler: (
-    req: { method?: string; body?: never },
+    req: {
+      method?: string;
+      body?: never;
+      headers?: Record<string, string | string[] | undefined>;
+      socket?: { remoteAddress?: string };
+    },
     res: { status: (code: number) => { json: (data: unknown) => void } }
   ) => Promise<unknown>
 ) {
@@ -40,7 +46,12 @@ function adaptHandler(
       return;
     }
     await handler(
-      { method: req.method, body: body as never },
+      {
+        method: req.method,
+        body: body as never,
+        headers: req.headers,
+        socket: { remoteAddress: req.socket?.remoteAddress },
+      },
       {
         status: (code: number) => ({
           json: (data: unknown) => {
@@ -66,6 +77,7 @@ function localApiMiddleware(): Plugin {
     server.middlewares.use("/api/chat-expense", adaptHandler(chatExpenseHandler));
     server.middlewares.use("/api/invite-token", adaptHandler(inviteTokenHandler));
     server.middlewares.use("/api/ghostop-auth", adaptHandler(ghostOpHandler));
+    server.middlewares.use("/api/verify-email-otp", adaptHandler(verifyEmailOtpHandler));
   };
   return {
     name: "tripsplit-local-api",

@@ -20,7 +20,8 @@ export interface SecurityAuditEvent {
     | "user_blocked"
     | "user_unblocked"
     | "user_deleted"
-    | "trip_admin_action";
+    | "trip_admin_action"
+    | "otp_bruteforce_locked";
   detail: string;
 }
 
@@ -55,6 +56,19 @@ const runtimeAiConfig: RuntimeAiConfig = {
 const auditEvents: SecurityAuditEvent[] = [];
 const revokedTokens = new Set<string>();
 const failedAdminLogins: Record<string, { count: number; lockedUntil: number }> = {};
+const failedOtpAttempts: Record<
+  string,
+  { count: number; windowStart: number; lockedUntil: number }
+> = {};
+const otpResendLog: Record<
+  string,
+  { lastSentAt: number; windowStart: number; count: number }
+> = {};
+
+const OTP_MAX_FAILURES = 5;
+const OTP_LOCK_MS = 15 * 60 * 1000;
+const OTP_RESEND_COOLDOWN_MS = 60 * 1000;
+const OTP_RESEND_MAX_WINDOW = 4;
 
 export function recordAuditEvent(
   type: SecurityAuditEvent["type"],
@@ -112,6 +126,99 @@ export function clearAllAuditAndLocks(): void {
   for (const k of Object.keys(failedAdminLogins)) {
     delete failedAdminLogins[k];
   }
+  for (const k of Object.keys(failedOtpAttempts)) {
+    delete failedOtpAttempts[k];
+  }
+  for (const k of Object.keys(otpResendLog)) {
+    delete otpResendLog[k];
+  }
+}
+
+export function checkOtpAttemptAllowed(key: string): {
+  allowed: boolean;
+  remainingAttempts: number;
+  retryAfterSeconds: number;
+} {
+  const now = Date.now();
+  const entry = failedOtpAttempts[key];
+  if (!entry) {
+    return { allowed: true, remainingAttempts: OTP_MAX_FAILURES, retryAfterSeconds: 0 };
+  }
+  if (entry.lockedUntil > now) {
+    return {
+      allowed: false,
+      remainingAttempts: 0,
+      retryAfterSeconds: Math.max(1, Math.ceil((entry.lockedUntil - now) / 1000)),
+    };
+  }
+  if (now - entry.windowStart > OTP_LOCK_MS || entry.lockedUntil > 0) {
+    delete failedOtpAttempts[key];
+    return { allowed: true, remainingAttempts: OTP_MAX_FAILURES, retryAfterSeconds: 0 };
+  }
+  return {
+    allowed: true,
+    remainingAttempts: Math.max(0, OTP_MAX_FAILURES - entry.count),
+    retryAfterSeconds: 0,
+  };
+}
+
+export function recordOtpFailure(key: string): {
+  locked: boolean;
+  remainingAttempts: number;
+  retryAfterSeconds: number;
+} {
+  const now = Date.now();
+  const prev = failedOtpAttempts[key];
+  const withinWindow = prev && now - prev.windowStart <= OTP_LOCK_MS;
+  const count = withinWindow ? prev.count + 1 : 1;
+  const windowStart = withinWindow ? prev.windowStart : now;
+  const locked = count >= OTP_MAX_FAILURES;
+  const lockedUntil = locked ? now + OTP_LOCK_MS : 0;
+
+  failedOtpAttempts[key] = { count, windowStart, lockedUntil };
+  return {
+    locked,
+    remainingAttempts: Math.max(0, OTP_MAX_FAILURES - count),
+    retryAfterSeconds: locked ? Math.ceil(OTP_LOCK_MS / 1000) : 0,
+  };
+}
+
+export function clearOtpFailures(key: string): void {
+  delete failedOtpAttempts[key];
+}
+
+export function checkOtpResendAllowed(key: string): {
+  allowed: boolean;
+  waitSeconds: number;
+} {
+  const now = Date.now();
+  const entry = otpResendLog[key];
+  if (!entry || now - entry.windowStart > OTP_LOCK_MS) {
+    otpResendLog[key] = { lastSentAt: now, windowStart: now, count: 1 };
+    return { allowed: true, waitSeconds: 0 };
+  }
+  const sinceLast = now - entry.lastSentAt;
+  if (sinceLast < OTP_RESEND_COOLDOWN_MS) {
+    return {
+      allowed: false,
+      waitSeconds: Math.max(1, Math.ceil((OTP_RESEND_COOLDOWN_MS - sinceLast) / 1000)),
+    };
+  }
+  if (entry.count >= OTP_RESEND_MAX_WINDOW) {
+    return {
+      allowed: false,
+      waitSeconds: Math.max(
+        1,
+        Math.ceil((entry.windowStart + OTP_LOCK_MS - now) / 1000)
+      ),
+    };
+  }
+  otpResendLog[key] = {
+    lastSentAt: now,
+    windowStart: entry.windowStart,
+    count: entry.count + 1,
+  };
+  return { allowed: true, waitSeconds: 0 };
 }
 
 export function getPublicAiSettings(): {

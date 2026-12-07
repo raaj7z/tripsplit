@@ -10,12 +10,16 @@ import { parseExpenseDeterministically } from "../lib/chat-expense-parser";
 import { decryptInvitePayload, encryptInvitePayload } from "../lib/invite-crypto";
 import {
   checkAdminRateLimit,
+  checkOtpAttemptAllowed,
+  checkOtpResendAllowed,
   clearAllAuditAndLocks,
+  clearOtpFailures,
   detectPromptInjection,
   getAuditEvents,
   isInviteTokenRevoked,
   recordAdminFailure,
   recordAuditEvent,
+  recordOtpFailure,
   revokeInviteToken,
 } from "../lib/prompt-guard";
 
@@ -218,4 +222,32 @@ test("Security: Admin audit telemetry records user/trip moderation and clearAllA
 
   clearAllAuditAndLocks();
   assert.equal(checkAdminRateLimit("admin-test"), true);
+});
+
+test("Security: Email OTP guard locks after 5 incorrect attempts and enforces resend cooldown", () => {
+  clearAllAuditAndLocks();
+  const key = "otp-email:test@example.com";
+  assert.equal(checkOtpAttemptAllowed(key).allowed, true);
+  assert.equal(checkOtpAttemptAllowed(key).remainingAttempts, 5);
+
+  for (let i = 1; i <= 4; i += 1) {
+    const res = recordOtpFailure(key);
+    assert.equal(res.locked, false);
+    assert.equal(res.remainingAttempts, 5 - i);
+  }
+
+  const fifth = recordOtpFailure(key);
+  assert.equal(fifth.locked, true);
+  assert.equal(fifth.remainingAttempts, 0);
+  assert.equal(checkOtpAttemptAllowed(key).allowed, false);
+
+  clearOtpFailures(key);
+  assert.equal(checkOtpAttemptAllowed(key).allowed, true);
+
+  const firstSend = checkOtpResendAllowed(key);
+  assert.equal(firstSend.allowed, true);
+  const immediateSecond = checkOtpResendAllowed(key);
+  assert.equal(immediateSecond.allowed, false);
+  assert.equal(immediateSecond.waitSeconds > 0, true);
+  clearAllAuditAndLocks();
 });

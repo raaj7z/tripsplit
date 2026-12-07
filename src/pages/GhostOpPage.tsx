@@ -137,6 +137,7 @@ const AUDIT_LABELS: Record<SecurityAuditEvent["type"], string> = {
   user_unblocked: "User Unblocked",
   user_deleted: "User Deleted",
   trip_admin_action: "Trip Admin",
+  otp_bruteforce_locked: "OTP Lockout",
 };
 
 function formatDateTime(iso: string | null | undefined): string {
