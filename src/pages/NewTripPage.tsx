@@ -1,6 +1,6 @@
-import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import { ArrowLeft, Lock } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { ArrowLeft, Lock, Repeat } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { SUPPORTED_CURRENCIES } from "@/lib/currency";
 import { Button } from "@/components/ui/button";
@@ -41,6 +41,8 @@ async function geocodeQuick(place: string): Promise<{ lat: number; lng: number }
 
 export default function NewTripPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const templateTripId = searchParams.get("template") || "";
   const { toast } = useToast();
   const { user, ghostOpAuthed, loading: authLoading } = useAuth();
   const supabase = createClient();
@@ -54,6 +56,70 @@ export default function NewTripPage() {
   const [budget, setBudget] = useState("");
   const [secretPasscode, setSecretPasscode] = useState("");
   const [saving, setSaving] = useState(false);
+  const [templateInfo, setTemplateInfo] = useState<{
+    sourceName: string;
+    stops: {
+      name: string;
+      lat: number | null;
+      lng: number | null;
+      position: number;
+      duration_hours: number | null;
+      notes: string | null;
+      travel_mode_from_prev: string | null;
+    }[];
+    companionNames: string[];
+  } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    async function loadTemplate() {
+      if (!templateTripId || !supabase || !user) return;
+      const [tRes, sRes, mRes] = await Promise.all([
+        supabase.from("trips").select("*").eq("id", templateTripId).single(),
+        supabase
+          .from("stops")
+          .select("*")
+          .eq("trip_id", templateTripId)
+          .order("position", { ascending: true }),
+        supabase.from("trip_members").select("*").eq("trip_id", templateTripId),
+      ]);
+      if (!active || !tRes.data) return;
+      const src = tRes.data as {
+        name: string;
+        origin: string;
+        destination: string;
+        currency: string;
+        budget: number | null;
+      };
+      setName(`${src.name} (Recurring)`);
+      setOrigin(src.origin);
+      setDestination(src.destination);
+      setCurrency(src.currency || "INR");
+      if (src.budget) setBudget(String(src.budget));
+
+      const companions = ((mRes.data ?? []) as { user_id: string | null; display_name: string }[])
+        .filter((m) => m.user_id !== user.id)
+        .map((m) => m.display_name);
+
+      setTemplateInfo({
+        sourceName: src.name,
+        stops: ((sRes.data ?? []) as {
+          name: string;
+          lat: number | null;
+          lng: number | null;
+          position: number;
+          duration_hours: number | null;
+          notes: string | null;
+          travel_mode_from_prev: string | null;
+        }[]),
+        companionNames: companions,
+      });
+    }
+    void loadTemplate();
+    return () => {
+      active = false;
+    };
+  }, [templateTripId, supabase, user]);
 
   const authorized = Boolean(user) || ghostOpAuthed;
 
@@ -114,30 +180,57 @@ export default function NewTripPage() {
         p_secret: secretPasscode.trim(),
       });
 
-      const [origCoord, destCoord] = await Promise.all([
-        geocodeQuick(origin),
-        geocodeQuick(destination),
-      ]);
+      if (templateInfo && templateInfo.stops.length > 0) {
+        const { error: stopsErr } = await supabase.from("stops").insert(
+          templateInfo.stops.map((s, idx) => ({
+            trip_id: trip.id,
+            name: s.name,
+            lat: s.lat,
+            lng: s.lng,
+            position: idx,
+            duration_hours: s.duration_hours,
+            notes: s.notes,
+            travel_mode_from_prev: idx === 0 ? null : s.travel_mode_from_prev ?? "car",
+          }))
+        );
+        if (stopsErr) throw new Error(stopsErr.message);
 
-      const { error: stopsErr } = await supabase.from("stops").insert([
-        {
-          trip_id: trip.id,
-          name: origin.trim(),
-          lat: origCoord?.lat ?? null,
-          lng: origCoord?.lng ?? null,
-          position: 0,
-          travel_mode_from_prev: null,
-        },
-        {
-          trip_id: trip.id,
-          name: destination.trim(),
-          lat: destCoord?.lat ?? null,
-          lng: destCoord?.lng ?? null,
-          position: 1,
-          travel_mode_from_prev: "car",
-        },
-      ]);
-      if (stopsErr) throw new Error(stopsErr.message);
+        if (templateInfo.companionNames.length > 0) {
+          await supabase.from("trip_members").insert(
+            templateInfo.companionNames.map((cname) => ({
+              trip_id: trip.id,
+              display_name: cname,
+              role: "member",
+              joined_at: new Date(`${startDate}T09:00:00Z`).toISOString(),
+            }))
+          );
+        }
+      } else {
+        const [origCoord, destCoord] = await Promise.all([
+          geocodeQuick(origin),
+          geocodeQuick(destination),
+        ]);
+
+        const { error: stopsErr } = await supabase.from("stops").insert([
+          {
+            trip_id: trip.id,
+            name: origin.trim(),
+            lat: origCoord?.lat ?? null,
+            lng: origCoord?.lng ?? null,
+            position: 0,
+            travel_mode_from_prev: null,
+          },
+          {
+            trip_id: trip.id,
+            name: destination.trim(),
+            lat: destCoord?.lat ?? null,
+            lng: destCoord?.lng ?? null,
+            position: 1,
+            travel_mode_from_prev: "car",
+          },
+        ]);
+        if (stopsErr) throw new Error(stopsErr.message);
+      }
 
       sessionStorage.setItem("tripsplit_active_trip_id", trip.id);
       toast("Trip created with encrypted invite protection!", "success");
@@ -205,6 +298,17 @@ export default function NewTripPage() {
           Set your origin, destination, dates, currency, and a secret join
           passcode so only authorized friends can join.
         </p>
+
+        {templateInfo && (
+          <div className="mt-3 flex items-center gap-2 rounded-xl border border-sky-200 bg-sky-50 px-3.5 py-2.5 text-xs font-medium text-sky-900">
+            <Repeat className="h-4 w-4 shrink-0 text-brand" />
+            <span>
+              Recurring template from <strong>{templateInfo.sourceName}</strong>:{" "}
+              {templateInfo.stops.length} stops &amp;{" "}
+              {templateInfo.companionNames.length} crew member(s) will be copied.
+            </span>
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} className="mt-5 space-y-4">
           <div>

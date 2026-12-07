@@ -1,116 +1,111 @@
-# TripSplit
+# TripSplit — Collaborative Multi-Stop Trip Planner & Fair Expense Settlement
 
-**Collaborative Group Trip Planner with Multi-Stop Routes & Smart Expense Settlement**
+> **Plan trips together. Map every stop. Split every bill fairly with temporal accuracy and settle up in the fewest transfers possible.**
 
-Built for **GDG IIT Patna × Hack2Skill**. TripSplit unifies multi-stop route planning, temporal group expense splitting (late joiners & early leavers), real-time presence, offline queueing, and minimum-transaction debt settlement in a mobile-first web app.
+TripSplit eliminates spreadsheets and awkward end-of-trip math for group travelers. Unlike standalone bill-splitters or static itinerary planners, TripSplit unifies **interactive multi-stop mapping**, **date-aware group splitting**, **AI group-chat expense parsing**, and **minimum-transaction debt simplification** inside one fast web workspace.
 
 ---
 
-## Architecture Overview
+## Core Product Highlights
+
+- **Interactive Multi-Stop Route & Map**: Visualize Origin → Intermediate Stops → Destination on Leaflet & OpenStreetMap tiles with per-leg travel modes (`car`, `bus`, `train`, `flight`, `bike`, `walk`), arrival/departure windows, stay hours, and automatic geocoding via Photon + Nominatim fallback.
+- **Temporal Join/Leave Expense Eligibility & Late-Joiner Transparency**:
+  - Automatically excludes travelers from bills dated before they joined (`joined_at`) or after they left (`left_at`).
+  - Displays `Joined <date>` badges in Crew Status, greyed-out excluded member pills (`Excluded: Joined after this expense`) in expense cards, and an explicit **Include late joiner** toggle switch for organizers inside the expense editor.
+- **Minimum-Transaction Settlement Engine + Animated Paid Stamps**:
+  - Deterministic greedy algorithm computes exact net balances (`Paid - Consumed`) and collapses circular debts into minimum transfers.
+  - Mark completed transfers with interactive spring-animated **PAID** stamps (`framer-motion`), review category/day-wise analytics (`Recharts`), export formula-safe CSV, or print final trip summaries.
+- **AI Group Chat Bill Splitter**:
+  - Mention payments naturally in group chat (*"Riya paid ₹1200 for dinner split between Aman and Riya"*) with instant optimistic split previews, dual-layer prompt-injection guard, and pluggable deterministic NLP or LLM backends.
+- **Ghost Read-Only Preview & Rich Open Graph Invites**:
+  - Share public read-only previews or two-factor encrypted invite links (`AES-256-GCM token + organizer passcode`).
+  - Non-members see routes, maps, and expense lists clearly while Live Balances and Settlements remain blurred behind a `"Join the trip to unlock"` gate; shared links generate rich WhatsApp/Slack Open Graph previews.
+- **Personal Profile, Spending Summary & Recurring Trip Templates**:
+  - Track total personal spending vs. amounts paid across all hosted and joined trips.
+  - Link Google OAuth with an email password (Add/Change Password), clone past itineraries as recurring trip templates, and protect creator trip deletions with creator-password verification.
+- **Offline Queue & Multi-Currency FX**:
+  - Queue expenses offline in IndexedDB with automatic sync on reconnect, and convert multi-currency receipts using live Frankfurter exchange rates.
+
+---
+
+## System Architecture & Data Flow
 
 ```mermaid
 flowchart LR
-  UI["React 18 + Vite + Tailwind SPA"] -->|"Auth / Postgres / Realtime / Storage"| Supa["Supabase"]
-  UI -->|"Interactive No-Login Sandbox"| Demo["LocalStorage Demo Engine"]
-  UI -->|"Offline Expense Writes"| IDB["IndexedDB Queue"]
-  UI -->|"FX Rates"| FX["Frankfurter API"]
-  UI -->|"Geocoding & Map Tiles"| OSM["Nominatim + Leaflet OSM"]
-  UI -->|"POST /api/trip-summary"| Fn["Vercel Serverless Function"]
-  Fn -->|"3-Sentence Narrative"| Claude["Anthropic claude-sonnet-4-6"]
+  User["Traveler Browser (React 18 + Vite + Tailwind)"]
+  Auth["Supabase Auth (Google OAuth, Password, 6-Digit Email OTP)"]
+  DB["Supabase Postgres + Row-Level Security"]
+  Realtime["Supabase Realtime & Presence"]
+  API["Vercel Serverless Functions (/api/*)"]
+  Ext["OpenStreetMap · Photon · Frankfurter FX · LLM"]
+
+  User -->|"Sign in / Verify OTP"| Auth
+  Auth -->|"Rate-limited OTP Proxy"| API
+  User <-->|"Trips, Stops, Expenses, Splits"| DB
+  User <-->|"Live Presence & Notifications"| Realtime
+  User -->|"Encrypted Invites, Chat Split, Summary, OG Meta"| API
+  API --> Ext
+  User -->|"Route Tiles & Place Autocomplete"| Ext
+```
+
+### Settlement & Temporal Eligibility Pipeline
+
+```mermaid
+flowchart TD
+  Exp["Expense Entry / Edit / Chat"] --> Guard["Prompt-Injection & Schema Check"]
+  Guard --> DateCheck{"Check member joined_at <= expense_date <= left_at"}
+  DateCheck -->|"Outside window"| Excluded["Marked Excluded (unless Organizer Override ON)"]
+  DateCheck -->|"Eligible"| Split["Rounding-Safe Equal or Exact Allocation"]
+  Excluded --> Split
+  Split --> Balances["Net Balances = Total Paid - Total Consumed"]
+  Balances --> Greedy["Greedy Min-Transfer Solver (Creditors vs Debtors)"]
+  Greedy --> Stamp["Interactive Settle View + PAID Stamp & CSV Export"]
 ```
 
 ---
 
-## Core Features & Edge-Case Coverage
+## Tech Stack
 
-| Requirement | Implementation |
-| --- | --- |
-| **Multi-User Collaboration** | Shareable `/join/[code]` invite links, `admin` & `member` roles, live Supabase Presence avatars, Broadcast activity feed |
-| **Multi-Stop Route & Map** | Ordered `Origin → Stops → Destination` timeline, insert-after-stop re-indexing, reorder, per-leg travel modes (`car`, `bus`, `train`, `flight`, `bike`, `walk`), Nominatim autocomplete, Leaflet OSM map |
-| **Temporal Expense Logic** | Automatic late-joiner (`joined_at`) & early-leaver (`left_at`) filtering via `eligibleMemberIds()`, plus admin per-member override |
-| **Rounding-Safe & Exact Splits** | `computeEqualSplits()` distributes remainder cents to first $N$ members; `validateExactSplits()` enforces exact sum |
-| **Minimum-Transaction Settle** | `computeNetBalances()` + greedy $O(n \log n)$ `minimizeTransactions()` collapses circular debts (`A → B → C → A`) automatically |
-| **Live Balances & Search** | Reactive TanStack Query invalidation, category/text search on expenses, expandable per-member splits, edit/delete expense, receipt image preview |
-| **Post-Trip Analytics** | Recharts Category Donut & Day-wise Bar charts, Paid vs Consumed table, budget progress bar, CSV export, `@media print`, Web Share API, AI summary |
-
-### Extra Capabilities
-
-- **AI Group Chat Bill Splitter** (`#chat`, [`api/chat-expense.ts`](api/chat-expense.ts)): Shared crew chat where typing `"I paid 900 for train tickets"` or `"Riya paid 1200 for dinner split between Aman and Riya"` automatically extracts the expense via Claude / deterministic NLP, applies temporal eligibility + FX conversion, splits the bill deterministically, and updates the database with one-click Undo.
-- **Interactive No-Login Demo** (`/demo`): Prefilled **Rajasthan Royal Circuit** trip (`New Delhi → Jaipur → Ajmer → Pushkar → Udaipur`, Aman + Riya + Karan on Day 1, Neha joining Day 4).
-- **Offline Queue + Auto-Flush**: Queues expenses in IndexedDB when offline and syncs on reconnect (`<OfflineBanner>`).
-- **Multi-Currency Expenses**: Live ECB conversion via Frankfurter API with 1-hour cache and offline fallback.
-- **Shareable Read-Only View** (`/trips/[tripId]/view`): Public trip & itinerary view with zero edit controls.
-- **PWA Support**: Web App Manifest (`public/manifest.json`) & Service Worker (`public/sw.js`).
-- **Security Hardening**: Non-recursive `SECURITY DEFINER` RLS policies, strict auth required to create trips, AES-256-GCM encrypted invite tokens + bcrypt secret join passcodes + 5-attempt Postgres brute-force lockout (`join_attempts`), cross-trip member integrity triggers, prompt-injection guard (`lib/prompt-guard.ts`), clean URLs (no tab/redirect state leaked in URL), DOM-safe Leaflet marker popups (XSS-safe), CSV formula-injection neutralization, AI payload sanitization, and Vercel security headers.
+| Layer | Technology | Purpose |
+| :--- | :--- | :--- |
+| **Frontend** | React 18, TypeScript, Vite 5, Tailwind CSS | Fast SPA UI, responsive mobile & desktop workspace |
+| **Animations & Juice** | Framer Motion, Canvas Confetti, custom `useCountUp` | Spring-animated PAID stamps, join confetti, rolling balance counters |
+| **State & Offline Sync** | TanStack React Query, IndexedDB (`idb`) Queue, Service Worker | Caching, optimistic mutations, offline expense queueing |
+| **Maps & Visualization** | Leaflet, OpenStreetMap, Photon Geocoding, Recharts | Multi-stop polylines, interactive markers, category & daily spend charts |
+| **Database & Auth** | Supabase Postgres (RLS), Realtime, Google OAuth, Email OTP | Multi-user isolation, live updates, 2FA invite verification |
+| **Serverless API** | Vercel Node Functions (`/api/*`) + Node `crypto` (AES-256-GCM / HMAC) | Encrypted invites, OTP brute-force lockout, AI summary/chat, dynamic OG previews |
 
 ---
 
-## Deterministic Math Explained
+## Security & Deterministic Guarantees
 
-### 1. Late-Joiner / Early-Leaver Eligibility (`lib/temporal.ts`)
-- Every `trip_members` row stores `joined_at` and optional `left_at`.
-- `isMemberEligibleForExpense(member, expenseDate, overrideEligible)` compares normalized calendar dates:
-  - `expenseDate < joined_at` → excluded automatically.
-  - `left_at` set and `expenseDate > left_at` → excluded automatically.
-  - Admins can toggle `override_eligible = true` per member in `ExpenseSheet`.
-
-### 2. Debt Minimization (`lib/splitting.ts`, `lib/settlement.ts`)
-- Financial math is **100% deterministic TypeScript** (the LLM never calculates money).
-- `computeEqualSplits(total, memberIds)` converts totals to integer cents, distributes `floor(totalCents / n)`, and allocates the remainder cents so shares always sum strictly to `total`.
-- `minimizeTransactions(balances, members)` sorts net creditors and net debtors descending and greedily settles the largest pairs, eliminating circular chains and minimizing total transfers.
+- **Zero Floating-Point Drift**: Deterministic math in [splitting.ts](file:///lib/splitting.ts), [temporal.ts](file:///lib/temporal.ts), and [settlement.ts](file:///lib/settlement.ts) preserves exact cent/paise totals (`net sum === 0`) and is regression-tested via Node's native test runner (`npm test`).
+- **Two-Factor Trip Invites**: Invite URLs carry `AES-256-GCM` encrypted join codes (never plaintext database IDs), paired with an organizer-set secret passcode verified server-side in PostgreSQL with brute-force lockout (`join_attempts`).
+- **Email OTP Brute-Force Guard**: Server-side per-email and per-IP rate limiting (`/api/verify-email-otp`) locks verification for 15 minutes after 5 failed code attempts and throttles code resends.
+- **CSV & AI Hardening**: CSV exports neutralize spreadsheet formulas (`=`, `+`, `-`, `@`), and AI endpoints validate numeric inputs while stripping XML delimiters and injection patterns.
 
 ---
 
-## Database Setup (Supabase)
+## Local Development & Environment Setup
 
-To enable persistent multi-user auth, Postgres storage, Realtime sync, Presence, and receipt photo uploads:
-
-1. Create a free project at [supabase.com](https://supabase.com).
-2. Open **SQL Editor** and run [`supabase/migrations/001_initial.sql`](supabase/migrations/001_initial.sql) — this creates:
-   - Tables: `trips`, `trip_members`, `stops`, `expenses`, `expense_splits`, `activity_feed`, `trip_messages`, `join_attempts`
-   - Helper functions & RPCs: `is_trip_member`, `is_active_trip_member`, `is_trip_admin`, `set_trip_invite_secret`, `join_trip_by_code`
-   - Integrity triggers + hardened RLS policies + Realtime publication + `receipts` public storage bucket (5 MB image limit).
-3. *(Optional)* Run [`supabase/seed.sql`](supabase/seed.sql) in the SQL Editor to seed the **Rajasthan Royal Circuit** demo trip in Postgres.
-4. Enable **Email/Password** (and optionally Magic Link) under **Authentication → Providers**.
-5. Copy your keys from **Project Settings → API** into `.env.local` (for local) or Vercel Environment Variables:
-
-```env
-NEXT_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
-NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...   # or NEXT_PUBLIC_SUPABASE_ANON_KEY
-SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
-GEMINI_API_KEY=                       # optional free-tier (aistudio.google.com)
-GROQ_API_KEY=                         # optional free-tier (console.groq.com)
-ANTHROPIC_API_KEY=                    # optional paid Claude API
-INVITE_TOKEN_SECRET=                  # 32+ char random secret for AES-256-GCM invite tokens
-GHOSTOP_ADMIN_USERNAME=               # restricted admin username
-GHOSTOP_ADMIN_PASSWORD=               # restricted admin password (required in production)
-```
-
-> **Note:** Even with zero Supabase/Anthropic environment variables configured, `/demo` works fully out-of-the-box for evaluation and testing.
-
----
-
-## Deploying to Vercel + Supabase Integration (Recommended)
-
-You can connect Supabase directly from Vercel without manually copying database keys:
-
-1. Push the repository to GitHub (already private at `raaj7z/tripsplit`).
-2. Go to [vercel.com/new](https://vercel.com/new), import `raaj7z/tripsplit`, and click **Deploy** (framework preset: **Vite**, output: `dist/`).
-3. In your Vercel project, go to **Integrations → Browse Marketplace → Supabase** (or **Storage → Connect Database → Supabase**) and link/create a Supabase project.
-   - Vercel automatically injects `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, and `SUPABASE_SERVICE_ROLE_KEY`.
-4. Add your app security variables in **Project Settings → Environment Variables**:
-   - `GHOSTOP_ADMIN_USERNAME` & `GHOSTOP_ADMIN_PASSWORD` *(required in production for restricted administrative console access)*
-   - *(Optional)* `INVITE_TOKEN_SECRET` (defaults to deriving from `SUPABASE_SERVICE_ROLE_KEY` if omitted) and a free-tier LLM key (`GEMINI_API_KEY` from Google AI Studio or `GROQ_API_KEY` from Groq) or leave empty for zero-cost built-in deterministic NLP.
-5. **Redeploy** the latest deployment in Vercel so Vite bakes `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` into the frontend build.
-6. Open your new Supabase dashboard → **SQL Editor** → run [`supabase/migrations/001_initial.sql`](supabase/migrations/001_initial.sql) (and optionally [`supabase/seed.sql`](supabase/seed.sql)), and ensure **Email** is enabled under **Authentication → Providers**.
-
----
-
-## Local Development & Testing
-
-```bash
-npm install
-npm run dev      # Starts Vite + local /api/trip-summary & /api/chat-expense middleware at http://localhost:3000
-npm test         # Runs 11 deterministic edge-case, NLP, & security tests
-npm run build    # Runs tsc --noEmit + vite build
-```
+1. **Install dependencies**:
+   ```bash
+   npm install
+   ```
+2. **Configure environment variables** (copy `.env.example` to `.env.local`):
+   ```env
+   NEXT_PUBLIC_SUPABASE_URL=<your-supabase-project-url>
+   NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=<your-supabase-publishable-key>
+   INVITE_TOKEN_SECRET=<random-secret-min-16-chars>
+   AI_PROVIDER=deterministic
+   ```
+3. **Run Supabase SQL migrations**: Execute `supabase/migrations/001_initial.sql`, `002_fix_grants.sql`, and `003_fix_rls_and_admin.sql` in your Supabase SQL Editor.
+4. **Run tests & dev server**:
+   ```bash
+   npm test
+   npm run dev
+   ```
+5. **Production build**:
+   ```bash
+   npm run build
+   ```

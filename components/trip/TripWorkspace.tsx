@@ -28,11 +28,11 @@ import {
   Shield,
   KeyRound,
   Lock,
-  Loader2,
 } from "lucide-react";
 import {
   fetchTripBundle,
   addTripMember,
+  removeTripMember,
   setMemberLeftStatus,
   setMemberRole,
   addOrInsertStop,
@@ -48,7 +48,14 @@ import {
 } from "@/lib/trip-service";
 import { computeNetBalances, minimizeTransactions } from "@/lib/settlement";
 import { formatMoney } from "@/lib/currency";
-import { EXPENSE_CATEGORIES, TRAVEL_MODES, formatShortDate } from "@/lib/utils";
+import {
+  EXPENSE_CATEGORIES,
+  TRAVEL_MODES,
+  formatShortDate,
+  getInitials,
+  getMemberColor,
+} from "@/lib/utils";
+import { useCountUp } from "@/hooks/useCountUp";
 import { useOffline } from "@/hooks/useOffline";
 import { usePresence } from "@/hooks/usePresence";
 import { useActivityFeed } from "@/hooks/useActivityFeed";
@@ -195,6 +202,7 @@ export function TripWorkspace({
     if (!bundle) return 0;
     return bundle.expenses.reduce((s, e) => s + Number(e.amount_in_base), 0);
   }, [bundle]);
+  const animatedTotalSpend = useCountUp(totalSpend, 480);
 
   const filteredExpenses = useMemo(() => {
     if (!bundle) return [];
@@ -222,14 +230,22 @@ export function TripWorkspace({
 
   if (isLoading) {
     return (
-      <div className="space-y-4">
-        <Skeleton className="h-24 w-full" />
+      <div className="space-y-5">
+        <div className="h-28 animate-pulse rounded-2xl bg-gray-200" />
         <div className="grid gap-4 sm:grid-cols-3">
-          <Skeleton className="h-28" />
-          <Skeleton className="h-28" />
-          <Skeleton className="h-28" />
+          <div className="h-28 animate-pulse rounded-xl bg-gray-200" />
+          <div className="h-28 animate-pulse rounded-xl bg-gray-200" />
+          <div className="h-28 animate-pulse rounded-xl bg-gray-200" />
         </div>
-        <Skeleton className="h-64 w-full" />
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="h-24 animate-pulse rounded-xl bg-gray-200" />
+          <div className="h-24 animate-pulse rounded-xl bg-gray-200" />
+        </div>
+        <div className="h-64 animate-pulse rounded-xl bg-gray-200" />
+        <div className="space-y-2.5">
+          <div className="h-16 animate-pulse rounded-xl bg-gray-200" />
+          <div className="h-16 animate-pulse rounded-xl bg-gray-200" />
+        </div>
       </div>
     );
   }
@@ -256,19 +272,37 @@ export function TripWorkspace({
   const { trip, members, stops, expenses, splits, messages = [] } = bundle;
   const effectiveReadOnly = readOnly || trip.status === "closed";
   const memberById = Object.fromEntries(members.map((m) => [m.id, m]));
+  const adminCreatorName =
+    members.find((m) => m.role === "admin")?.display_name ?? actorName;
   const activeInviteValue = encryptedToken || trip.join_code;
+  const sharePreviewQs = new URLSearchParams({
+    ...(activeInviteValue ? { token: activeInviteValue } : {}),
+    t: trip.name,
+    a: adminCreatorName,
+    o: trip.origin,
+    d: trip.destination,
+    s: trip.start_date,
+    e: trip.end_date,
+  }).toString();
   const joinUrl =
     typeof window !== "undefined"
-      ? activeInviteValue
-        ? `${window.location.origin}/join?token=${encodeURIComponent(activeInviteValue)}`
-        : `${window.location.origin}/join`
-      : activeInviteValue
-        ? `/join?token=${encodeURIComponent(activeInviteValue)}`
-        : "/join";
+      ? `${window.location.origin}/join?${sharePreviewQs}`
+      : `/join?${sharePreviewQs}`;
   const viewUrl =
     typeof window !== "undefined"
-      ? `${window.location.origin}/trips/${trip.id}/view`
+      ? `${window.location.origin}/trips/${trip.id}/view?${new URLSearchParams({
+          t: trip.name,
+          a: adminCreatorName,
+          o: trip.origin,
+          d: trip.destination,
+          s: trip.start_date,
+          e: trip.end_date,
+        }).toString()}`
       : `/trips/${trip.id}/view`;
+
+  function handleRestrictedAction() {
+    toast("Read-only mode. Join the trip to make changes.", "info");
+  }
 
   async function openInviteSheet() {
     setInviteSheetOpen(true);
@@ -647,7 +681,7 @@ export function TripWorkspace({
                 Total Trip Spend
               </p>
               <p className="mt-1 text-4xl font-black tabular-nums text-brand">
-                {formatMoney(totalSpend, trip.currency)}
+                {formatMoney(animatedTotalSpend, trip.currency)}
               </p>
               {trip.budget && Number(trip.budget) > 0 ? (
                 <div className="mt-2 space-y-1">
@@ -721,7 +755,7 @@ export function TripWorkspace({
             </Card>
           </div>
 
-          {/* Live Balances */}
+          {/* Live Balances (Ghost-blurred in Read-Only preview) */}
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
@@ -736,40 +770,64 @@ export function TripWorkspace({
                 </Button>
               )}
             </div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              {members.map((m) => (
-                <BalanceCard
-                  key={m.id}
-                  member={m}
-                  netBalance={netBalances[m.id] ?? 0}
-                  currency={trip.currency}
-                  transactions={liveTransactions}
-                />
-              ))}
-            </div>
 
-            {liveTransactions.length > 0 && (
-              <div className="rounded-xl border border-border bg-white p-4">
-                <p className="mb-2.5 text-xs font-bold uppercase tracking-wider text-muted">
-                  Who Owes Whom Right Now ({liveTransactions.length} transfer{liveTransactions.length > 1 ? "s" : ""})
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  {liveTransactions.map((t, idx) => (
-                    <div
-                      key={`${t.fromId}-${t.toId}-${idx}`}
-                      className="inline-flex items-center gap-2 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-semibold text-ink"
-                    >
-                      <span className="text-negative">{t.fromName}</span>
-                      <ArrowRight className="h-3.5 w-3.5 text-muted" />
-                      <span className="text-positive">{t.toName}</span>
-                      <span className="font-mono font-black tabular-nums text-ink">
-                        {formatMoney(t.amount, trip.currency)}
-                      </span>
-                    </div>
+            <div className="relative">
+              <div
+                className={`space-y-3 ${
+                  readOnly ? "pointer-events-none select-none blur-sm opacity-60" : ""
+                }`}
+              >
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {members.map((m) => (
+                    <BalanceCard
+                      key={m.id}
+                      member={m}
+                      netBalance={netBalances[m.id] ?? 0}
+                      currency={trip.currency}
+                      transactions={liveTransactions}
+                    />
                   ))}
                 </div>
+
+                {liveTransactions.length > 0 && (
+                  <div className="rounded-xl border border-border bg-white p-4">
+                    <p className="mb-2.5 text-xs font-bold uppercase tracking-wider text-muted">
+                      Who Owes Whom Right Now ({liveTransactions.length} transfer
+                      {liveTransactions.length > 1 ? "s" : ""})
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {liveTransactions.map((t, idx) => (
+                        <div
+                          key={`${t.fromId}-${t.toId}-${idx}`}
+                          className="inline-flex items-center gap-2 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-semibold text-ink"
+                        >
+                          <span className="text-negative">{t.fromName}</span>
+                          <ArrowRight className="h-3.5 w-3.5 text-muted" />
+                          <span className="text-positive">{t.toName}</span>
+                          <span className="font-mono font-black tabular-nums text-ink">
+                            {formatMoney(t.amount, trip.currency)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
-            )}
+
+              {readOnly && (
+                <div className="absolute inset-0 flex items-center justify-center p-4">
+                  <div className="max-w-sm rounded-2xl border border-border bg-white/90 p-5 text-center shadow-xl backdrop-blur-md">
+                    <Lock className="mx-auto h-6 w-6 text-brand" />
+                    <p className="mt-2 text-sm font-bold text-ink">
+                      Want to see who owes what? Join the trip to unlock the settlement.
+                    </p>
+                    <Link to="/join" className="mt-4 inline-block">
+                      <Button size="sm">Join Trip</Button>
+                    </Link>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
 
           {/* Activity Feed + Member Management */}
@@ -796,6 +854,8 @@ export function TripWorkspace({
                     ? m.user_id === trip.created_by
                     : idx === 0;
                   const canModifySettings = m.role === "admin";
+                  const joinedDay = new Date(m.joined_at).toISOString().slice(0, 10);
+                  const isLateJoiner = joinedDay > trip.start_date;
                   const isOnlineNow = onlineUsers.some(
                     (u) => u.user_id === m.user_id || u.name === m.display_name
                   );
@@ -824,14 +884,28 @@ export function TripWorkspace({
                             }
                           />
                           <span className="font-bold text-ink">{m.display_name}</span>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
+                              isLateJoiner
+                                ? "bg-sky-50 text-sky-700"
+                                : "bg-white text-muted"
+                            }`}
+                            title={
+                              isLateJoiner
+                                ? `Mid-trip joiner (${formatShortDate(m.joined_at)}). Excluded from earlier expenses unless overridden.`
+                                : `Member since ${formatShortDate(m.joined_at)}`
+                            }
+                          >
+                            Joined {formatShortDate(m.joined_at)}
+                          </span>
                           {isCreator ? (
                             <span className="inline-flex items-center gap-1 rounded-full bg-sky-100 px-2 py-0.5 text-xs font-bold text-sky-700">
-                              <Shield className="h-2.5 w-2.5" />
+                              <Shield className="h-3 w-3" />
                               Creator · Can Modify Settings
                             </span>
                           ) : canModifySettings ? (
                             <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800">
-                              <Shield className="h-2.5 w-2.5" />
+                              <Shield className="h-3 w-3" />
                               Co-Admin · Can Modify Settings
                             </span>
                           ) : (
@@ -846,13 +920,16 @@ export function TripWorkspace({
                           )}
                         </div>
                         <p className="mt-0.5 text-xs text-muted">
-                          Joined {formatShortDate(m.joined_at)}
-                          {m.left_at ? ` · Left ${formatShortDate(m.left_at)}` : " · Active"}
+                          {m.left_at
+                            ? `Left ${formatShortDate(m.left_at)} · Excluded from newer expenses`
+                            : isLateJoiner
+                              ? "Active · Expenses before join date auto-exclude unless overridden"
+                              : "Active since trip start"}
                         </p>
                       </div>
 
                       {!readOnly && !isCreator && (
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           {!m.left_at && (
                             <button
                               type="button"
@@ -860,6 +937,12 @@ export function TripWorkspace({
                                 const nextRole =
                                   m.role === "admin" ? "member" : "admin";
                                 await setMemberRole(tripId, m.id, nextRole);
+                                await broadcastEvent(actorName, "member_joined", {
+                                  note:
+                                    nextRole === "admin"
+                                      ? `granted settings access to ${m.display_name}`
+                                      : `removed settings access from ${m.display_name}`,
+                                });
                                 toast(
                                   nextRole === "admin"
                                     ? `${m.display_name} can now modify trip settings`
@@ -887,6 +970,28 @@ export function TripWorkspace({
                           >
                             <UserMinus className="h-3 w-3" />
                             {m.left_at ? "Rejoin" : "Mark Left"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                await removeTripMember(tripId, m.id);
+                                await broadcastEvent(actorName, "member_left", {
+                                  name: m.display_name,
+                                });
+                                toast(`Removed ${m.display_name}`, "info");
+                                invalidate();
+                              } catch (err) {
+                                toast(
+                                  err instanceof Error ? err.message : "Could not remove member",
+                                  "error"
+                                );
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2 py-1 text-xs font-semibold text-negative hover:bg-rose-50"
+                            title="Remove member"
+                          >
+                            <Trash2 className="h-3 w-3" />
                           </button>
                         </div>
                       )}
@@ -934,13 +1039,13 @@ export function TripWorkspace({
         <div className="space-y-5">
           <Suspense
             fallback={
-              <div className="flex h-80 w-full flex-col items-center justify-center gap-2.5 rounded-xl border border-border bg-surface text-xs font-semibold text-ink">
-                <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-sky-100 text-sky-600 shadow-sm">
-                  <MapIcon className="h-5 w-5" />
-                </div>
-                <div className="flex items-center gap-2">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin text-brand" />
-                  Loading interactive route map...
+              <div className="relative h-80 w-full overflow-hidden rounded-xl border border-border bg-white p-4">
+                <div className="h-full w-full animate-pulse rounded-lg bg-gray-200" />
+                <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2">
+                  <MapIcon className="h-6 w-6 text-brand" />
+                  <span className="rounded-lg bg-white/90 px-3 py-1 text-xs font-semibold text-ink shadow-sm">
+                    Loading route map...
+                  </span>
                 </div>
               </div>
             }
@@ -952,6 +1057,7 @@ export function TripWorkspace({
             tripOrigin={trip.origin}
             tripDestination={trip.destination}
             readOnly={effectiveReadOnly}
+            onRestrictedAction={readOnly ? handleRestrictedAction : undefined}
             onAddOrInsert={handleAddOrInsertStop}
             onUpdateStop={handleUpdateStop}
             onDeleteStop={handleDeleteStop}
@@ -974,10 +1080,10 @@ export function TripWorkspace({
                 )
               </h2>
               <p className="text-xs text-muted">
-                Tap an expense to inspect per-member splits
+                Tap an expense to inspect per-member splits &amp; join-date eligibility
               </p>
             </div>
-            {!effectiveReadOnly && (
+            {!effectiveReadOnly ? (
               <Button
                 onClick={() => {
                   setEditingExpense(null);
@@ -987,6 +1093,17 @@ export function TripWorkspace({
                 <Plus className="h-4 w-4" />
                 Add Expense
               </Button>
+            ) : (
+              readOnly && (
+                <Button
+                  variant="outline"
+                  onClick={handleRestrictedAction}
+                  className="opacity-75"
+                >
+                  <Plus className="h-4 w-4" />
+                  Add Expense
+                </Button>
+              )
             )}
           </div>
 
@@ -1105,6 +1222,42 @@ export function TripWorkspace({
                                 · {exp.split_type === "exact" ? "Exact" : "Equal"} split
                                 among {expSplits.length}
                               </p>
+                              {/* Split participant avatars + greyed-out late joiner indicators */}
+                              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                                {expSplits.map((s) => {
+                                  const m = memberById[s.member_id];
+                                  if (!m) return null;
+                                  return (
+                                    <span
+                                      key={s.id}
+                                      style={{ backgroundColor: getMemberColor(m.id) }}
+                                      title={`${m.display_name}: ${formatMoney(s.amount, trip.currency)}${s.override_eligible ? " (Admin override)" : ""}`}
+                                      className="inline-flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold text-white shadow-sm"
+                                    >
+                                      {getInitials(m.display_name).slice(0, 1)}
+                                    </span>
+                                  );
+                                })}
+                                {members
+                                  .filter(
+                                    (m) =>
+                                      !expSplits.some((s) => s.member_id === m.id) &&
+                                      new Date(m.joined_at).toISOString().slice(0, 10) >
+                                        exp.expense_date
+                                  )
+                                  .map((lateM) => (
+                                    <span
+                                      key={`excl-${lateM.id}`}
+                                      title={`Excluded: Joined after this expense (${formatShortDate(lateM.joined_at)})`}
+                                      className="inline-flex h-6 items-center gap-1 rounded-full border border-dashed border-slate-300 bg-slate-100 px-2 text-xs font-medium text-slate-500 opacity-60 grayscale"
+                                    >
+                                      <span>{getInitials(lateM.display_name).slice(0, 1)}</span>
+                                      <span className="hidden sm:inline">
+                                        Excluded ({lateM.display_name})
+                                      </span>
+                                    </span>
+                                  ))}
+                              </div>
                             </button>
 
                             <div className="flex items-center gap-2">
@@ -1196,6 +1349,27 @@ export function TripWorkspace({
                                     </span>
                                   </div>
                                 ))}
+                                {members
+                                  .filter(
+                                    (m) =>
+                                      !expSplits.some((s) => s.member_id === m.id) &&
+                                      new Date(m.joined_at).toISOString().slice(0, 10) >
+                                        exp.expense_date
+                                  )
+                                  .map((lateM) => (
+                                    <div
+                                      key={`excl-row-${lateM.id}`}
+                                      title="Excluded: Joined after this expense."
+                                      className="flex items-center justify-between rounded-lg border border-dashed border-slate-200 bg-slate-50 px-3 py-1.5 text-slate-500 opacity-75"
+                                    >
+                                      <span className="font-medium">
+                                        {lateM.display_name}
+                                      </span>
+                                      <span className="text-xs italic">
+                                        Excluded: Joined after this expense
+                                      </span>
+                                    </div>
+                                  ))}
                               </div>
                             </div>
                           )}
@@ -1240,7 +1414,7 @@ export function TripWorkspace({
       )}
 
       {/* Floating Action Button (+) */}
-      {!effectiveReadOnly && (
+      {!effectiveReadOnly ? (
         <button
           type="button"
           onClick={() => {
@@ -1252,6 +1426,18 @@ export function TripWorkspace({
         >
           <Plus className="h-6 w-6" />
         </button>
+      ) : (
+        readOnly && (
+          <button
+            type="button"
+            onClick={handleRestrictedAction}
+            aria-label="Add expense (read-only)"
+            className="no-print fixed bottom-20 right-5 z-40 flex h-14 w-14 items-center justify-center rounded-full bg-slate-300 text-slate-600 shadow-lg md:bottom-8 md:right-8"
+            title="Read-only mode"
+          >
+            <Plus className="h-6 w-6" />
+          </button>
+        )
       )}
 
       {/* Mobile Bottom Nav */}

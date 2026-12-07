@@ -30,6 +30,7 @@ export function RouteTimeline({
   tripOrigin,
   tripDestination,
   readOnly = false,
+  onRestrictedAction,
   onAddOrInsert,
   onUpdateStop,
   onDeleteStop,
@@ -40,6 +41,7 @@ export function RouteTimeline({
   tripOrigin?: string;
   tripDestination?: string;
   readOnly?: boolean;
+  onRestrictedAction?: () => void;
   onAddOrInsert: (
     data: {
       name: string;
@@ -249,11 +251,23 @@ export function RouteTimeline({
               : "Ordered route with per-leg travel modes"}
           </p>
         </div>
-        {!readOnly && (
+        {!readOnly ? (
           <Button size="sm" onClick={() => openAdd(undefined)}>
             <Plus className="h-4 w-4" />
             Add Stop
           </Button>
+        ) : (
+          onRestrictedAction && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={onRestrictedAction}
+              className="opacity-70"
+            >
+              <Plus className="h-4 w-4" />
+              Add Stop
+            </Button>
+          )
         )}
       </div>
 
@@ -384,7 +398,7 @@ export function RouteTimeline({
                     </div>
                   </div>
 
-                  {!readOnly && (
+                  {!readOnly ? (
                     <div className="flex flex-wrap items-center gap-1.5 border-t border-border/60 pt-2.5 sm:shrink-0 sm:border-t-0 sm:pt-0">
                       <button
                         type="button"
@@ -429,6 +443,20 @@ export function RouteTimeline({
                         <Trash2 className="h-4 w-4" />
                       </button>
                     </div>
+                  ) : (
+                    onRestrictedAction && (
+                      <div className="flex items-center gap-1.5 border-t border-border/60 pt-2.5 sm:shrink-0 sm:border-t-0 sm:pt-0">
+                        <button
+                          type="button"
+                          onClick={onRestrictedAction}
+                          className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-border px-2.5 py-1 text-xs font-semibold text-muted opacity-75 hover:bg-slate-50"
+                          title="Read-only preview"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                          Edit
+                        </button>
+                      </div>
+                    )
                   )}
                 </div>
               </div>

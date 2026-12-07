@@ -2,7 +2,8 @@ import { ArrowUpRight, ArrowDownRight, Check } from "lucide-react";
 import type { TripMember } from "@/types";
 import type { Transaction } from "@/lib/settlement";
 import { formatMoney } from "@/lib/currency";
-import { getInitials, getMemberColor } from "@/lib/utils";
+import { useCountUp } from "@/hooks/useCountUp";
+import { formatShortDate, getInitials, getMemberColor } from "@/lib/utils";
 
 export function BalanceCard({
   member,
@@ -17,6 +18,7 @@ export function BalanceCard({
 }) {
   const isPositive = netBalance > 0.01;
   const isNegative = netBalance < -0.01;
+  const animatedAbs = useCountUp(Math.abs(netBalance), 480);
 
   const outgoing = transactions.filter((t) => t.fromId === member.id);
   const incoming = transactions.filter((t) => t.toId === member.id);
@@ -32,12 +34,18 @@ export function BalanceCard({
             {getInitials(member.display_name)}
           </div>
           <div>
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-sm font-bold text-ink">
                 {member.display_name}
               </span>
+              <span
+                className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600"
+                title={`Member since ${formatShortDate(member.joined_at)}`}
+              >
+                Joined {formatShortDate(member.joined_at)}
+              </span>
               {member.left_at && (
-                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">
+                <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800">
                   Left
                 </span>
               )}
@@ -65,7 +73,7 @@ export function BalanceCard({
             {isPositive && <ArrowUpRight className="h-4 w-4" />}
             {isNegative && <ArrowDownRight className="h-4 w-4" />}
             {!isPositive && !isNegative && <Check className="h-4 w-4" />}
-            <span>{formatMoney(Math.abs(netBalance), currency)}</span>
+            <span>{formatMoney(animatedAbs, currency)}</span>
           </div>
         </div>
       </div>

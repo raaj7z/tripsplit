@@ -16,6 +16,28 @@
   ],
   "rewrites": [
     {
+      "source": "/join",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": ".*(WhatsApp|Slackbot|facebookexternalhit|Twitterbot|Discordbot|TelegramBot|LinkedInBot|Applebot|iMessage).*"
+        }
+      ],
+      "destination": "/api/share-meta"
+    },
+    {
+      "source": "/trips/:tripId/view",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": ".*(WhatsApp|Slackbot|facebookexternalhit|Twitterbot|Discordbot|TelegramBot|LinkedInBot|Applebot|iMessage).*"
+        }
+      ],
+      "destination": "/api/share-meta"
+    },
+    {
       "source": "/((?!api/).*)",
       "destination": "/index.html"
     }

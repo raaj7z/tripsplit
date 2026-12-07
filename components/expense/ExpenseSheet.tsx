@@ -18,7 +18,7 @@ import {
 } from "@/lib/currency";
 import { computeEqualSplits, validateExactSplits } from "@/lib/splitting";
 import { isMemberEligibleForExpense } from "@/lib/temporal";
-import { EXPENSE_CATEGORIES } from "@/lib/utils";
+import { EXPENSE_CATEGORIES, formatShortDate } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/primitives";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
@@ -454,27 +454,50 @@ export function ExpenseSheet({
                         <span className="font-semibold text-ink">
                           {m.display_name}
                         </span>
+                        <span className="ml-2 text-xs text-muted">
+                          Joined {formatShortDate(m.joined_at)}
+                        </span>
                         {!status?.natural && (
-                          <span className="ml-2 inline-flex items-center gap-1 text-xs font-medium text-amber-700">
-                            <Lock className="h-2.5 w-2.5" />
-                            Outside join/leave dates
+                          <span
+                            className="ml-2 inline-flex items-center gap-1 text-xs font-medium text-amber-700"
+                            title={`Excluded: Joined ${formatShortDate(m.joined_at)}${m.left_at ? ` · Left ${formatShortDate(m.left_at)}` : ""}`}
+                          >
+                            <Lock className="h-3 w-3" />
+                            Joined after date
                           </span>
                         )}
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       {!status?.natural && (
                         <button
                           type="button"
+                          role="switch"
+                          aria-checked={Boolean(overrides[m.id])}
                           onClick={() => toggleOverride(m.id)}
-                          className={`rounded px-2 py-0.5 text-xs font-bold ${
+                          className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold transition ${
                             overrides[m.id]
-                              ? "bg-amber-600 text-white"
-                              : "border border-amber-300 bg-amber-50 text-amber-800"
+                              ? "border-brand bg-sky-50 text-brand"
+                              : "border-amber-300 bg-amber-50 text-amber-800"
                           }`}
                         >
-                          {overrides[m.id] ? "Overridden" : "Admin Override"}
+                          <span
+                            className={`h-3 w-6 rounded-full p-0.5 transition ${
+                              overrides[m.id] ? "bg-brand" : "bg-amber-300"
+                            }`}
+                          >
+                            <span
+                              className={`block h-2 w-2 rounded-full bg-white transition ${
+                                overrides[m.id] ? "translate-x-3" : "translate-x-0"
+                              }`}
+                            />
+                          </span>
+                          <span>
+                            {overrides[m.id]
+                              ? `Included (${m.display_name})`
+                              : `Include late joiner (${m.display_name})?`}
+                          </span>
                         </button>
                       )}
 

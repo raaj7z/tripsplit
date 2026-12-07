@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { Loader2, Map as MapIcon } from "lucide-react";
+import { Map as MapIcon } from "lucide-react";
 import type { Stop } from "@/types";
 import { TRAVEL_MODES } from "@/lib/utils";
 
@@ -162,13 +162,13 @@ export default function LeafletMap({ stops }: { stops: Stop[] }) {
       <div className="relative h-80 w-full bg-surface">
         <div ref={containerRef} className="z-0 h-full w-full" />
         {!tilesLoaded && (
-          <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-2.5 bg-surface/90 backdrop-blur-[1px]">
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-sky-100 text-sky-600 shadow-sm">
-              <MapIcon className="h-5 w-5" />
-            </div>
-            <div className="flex items-center gap-2 text-xs font-semibold text-ink">
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-brand" />
-              Loading route map &amp; stops...
+          <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-surface/90 p-6 backdrop-blur-[1px]">
+            <div className="h-full w-full animate-pulse rounded-xl bg-gray-200/80" />
+            <div className="absolute flex flex-col items-center gap-2 rounded-2xl bg-white/95 px-4 py-3 shadow-md">
+              <MapIcon className="h-5 w-5 text-brand" />
+              <span className="text-xs font-semibold text-ink">
+                Loading route map &amp; stops...
+              </span>
             </div>
           </div>
         )}

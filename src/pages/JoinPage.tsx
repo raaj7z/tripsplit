@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import confetti from "canvas-confetti";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   ShieldCheck,
@@ -50,6 +51,27 @@ export default function JoinPage() {
   const [secretCode, setSecretCode] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [joining, setJoining] = useState(false);
+  const [joinedSuccess, setJoinedSuccess] = useState(false);
+
+  useEffect(() => {
+    const tripName = searchParams.get("t");
+    const adminName = searchParams.get("a") || "your organizer";
+    const origin = searchParams.get("o");
+    const destination = searchParams.get("d");
+    const startDate = searchParams.get("s");
+    const endDate = searchParams.get("e");
+    if (tripName) {
+      const nextTitle = `Join ${adminName}'s trip to ${tripName}!`;
+      document.title = nextTitle;
+      const ogTitle = document.querySelector('meta[property="og:title"]');
+      if (ogTitle) ogTitle.setAttribute("content", nextTitle);
+      if (origin && destination && startDate && endDate) {
+        const nextDesc = `${origin} → ${destination} · ${startDate} to ${endDate}`;
+        const ogDesc = document.querySelector('meta[property="og:description"]');
+        if (ogDesc) ogDesc.setAttribute("content", nextDesc);
+      }
+    }
+  }, [searchParams]);
 
   useEffect(() => {
     if (urlToken) {
@@ -113,8 +135,10 @@ export default function JoinPage() {
       if (!supabase) {
         if (resolvedCode.toUpperCase() === "RAJ2026X" && secretInput === "RAJ-DEMO") {
           sessionStorage.removeItem(PENDING_JOIN_TOKEN_KEY);
-          toast("Demo invite verified!", "success");
-          navigate("/demo");
+          setJoinedSuccess(true);
+          confetti({ particleCount: 90, spread: 70, origin: { y: 0.6 } });
+          toast("Welcome to the crew!", "success");
+          setTimeout(() => navigate("/demo"), 1500);
           return;
         }
         throw new Error(
@@ -147,8 +171,10 @@ export default function JoinPage() {
       const resolvedId = joinedTripId as string;
       sessionStorage.removeItem(PENDING_JOIN_TOKEN_KEY);
       sessionStorage.setItem("tripsplit_active_trip_id", resolvedId);
+      setJoinedSuccess(true);
+      confetti({ particleCount: 95, spread: 72, origin: { y: 0.6 } });
       toast("Verified & joined trip securely!", "success");
-      navigate("/trip", { state: { tripId: resolvedId } });
+      setTimeout(() => navigate("/trip", { state: { tripId: resolvedId } }), 1500);
     } catch (err) {
       toast(
         err instanceof Error ? err.message : "Could not verify invite",
@@ -285,11 +311,15 @@ export default function JoinPage() {
 
                 <Button
                   type="submit"
-                  disabled={joining}
+                  disabled={joining || joinedSuccess}
                   className="h-12 w-full rounded-xl text-base font-bold"
                 >
                   <Lock className="h-4 w-4" />
-                  {joining ? "Decrypting & Verifying..." : "Verify & Join Trip"}
+                  {joinedSuccess
+                    ? "Welcome to the crew! Redirecting..."
+                    : joining
+                      ? "Decrypting & Verifying..."
+                      : "Verify & Join Trip"}
                   <ArrowRight className="h-5 w-5" />
                 </Button>
               </form>

@@ -7,6 +7,7 @@ import chatExpenseHandler from "./api/chat-expense";
 import inviteTokenHandler from "./api/invite-token";
 import ghostOpHandler from "./api/ghostop-auth";
 import verifyEmailOtpHandler from "./api/verify-email-otp";
+import shareMetaHandler from "./api/share-meta";
 
 const MAX_BODY_BYTES = 32 * 1024;
 
@@ -78,6 +79,32 @@ function localApiMiddleware(): Plugin {
     server.middlewares.use("/api/invite-token", adaptHandler(inviteTokenHandler));
     server.middlewares.use("/api/ghostop-auth", adaptHandler(ghostOpHandler));
     server.middlewares.use("/api/verify-email-otp", adaptHandler(verifyEmailOtpHandler));
+    server.middlewares.use("/api/share-meta", async (req, res) => {
+      const headersOut: Record<string, string> = {};
+      await shareMetaHandler(
+        { url: req.url, headers: req.headers },
+        {
+          setHeader: (name: string, value: string) => {
+            headersOut[name] = value;
+            res.setHeader(name, value);
+          },
+          status: (code: number) => ({
+            send: (body: string) => {
+              res.statusCode = code;
+              if (!headersOut["Content-Type"]) {
+                res.setHeader("Content-Type", "text/html; charset=utf-8");
+              }
+              res.end(body);
+            },
+            json: (data: unknown) => {
+              res.statusCode = code;
+              res.setHeader("Content-Type", "application/json");
+              res.end(JSON.stringify(data));
+            },
+          }),
+        }
+      );
+    });
   };
   return {
     name: "tripsplit-local-api",

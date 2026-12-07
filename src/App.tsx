@@ -12,6 +12,7 @@ import DemoPage from "./pages/DemoPage";
 import ReadOnlyViewPage from "./pages/ReadOnlyViewPage";
 import JoinPage from "./pages/JoinPage";
 import GhostOpPage from "./pages/GhostOpPage";
+import ProfilePage from "./pages/ProfilePage";
 import NotFoundPage from "./pages/NotFoundPage";
 
 function RequireAuth({
@@ -69,6 +70,7 @@ export default function App() {
         >
           <Route path="/dashboard" element={<DashboardPage />} />
           <Route path="/new-trip" element={<NewTripPage />} />
+          <Route path="/profile" element={<ProfilePage />} />
           <Route path="/trip" element={<TripDetailPage />} />
           <Route path="/trips/:tripId" element={<TripDetailPage />} />
         </Route>

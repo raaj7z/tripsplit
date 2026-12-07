@@ -1,9 +1,30 @@
-import { Link, useParams } from "react-router-dom";
+import { useEffect } from "react";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
 import { TripWorkspace } from "@/components/trip/TripWorkspace";
 
 export default function ReadOnlyViewPage() {
   const { tripId = "" } = useParams<{ tripId: string }>();
+  const [searchParams] = useSearchParams();
+
+  useEffect(() => {
+    const tripName = searchParams.get("t");
+    const adminName = searchParams.get("a") || "Trip Organizer";
+    const origin = searchParams.get("o");
+    const destination = searchParams.get("d");
+    const startDate = searchParams.get("s");
+    const endDate = searchParams.get("e");
+    if (tripName) {
+      const nextTitle = `Join ${adminName}'s trip to ${tripName}!`;
+      document.title = nextTitle;
+      const ogTitle = document.querySelector('meta[property="og:title"]');
+      if (ogTitle) ogTitle.setAttribute("content", nextTitle);
+      if (origin && destination && startDate && endDate) {
+        const ogDesc = document.querySelector('meta[property="og:description"]');
+        if (ogDesc) ogDesc.setAttribute("content", `${origin} → ${destination} · ${startDate} to ${endDate}`);
+      }
+    }
+  }, [searchParams]);
 
   return (
     <div className="min-h-screen bg-surface">

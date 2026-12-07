@@ -5,6 +5,7 @@ import {
   Home,
   LogOut,
   UserCheck,
+  UserCircle,
   ArrowLeft,
 } from "lucide-react";
 import { useAuth } from "@/components/providers";
@@ -22,6 +23,7 @@ export default function AppShellLayout({
     { href: "/", label: "Home", icon: Home },
     { href: "/dashboard", label: "My Trips", icon: LayoutGrid },
     { href: "/new-trip", label: "New Trip", icon: PlusCircle },
+    { href: "/profile", label: "Profile", icon: UserCircle },
   ];
 
   async function handleSignOut() {
@@ -116,14 +118,27 @@ export default function AppShellLayout({
                 <span className="hidden xs:inline sm:inline">My Trips</span>
                 <span className="xs:hidden sm:hidden">Trips</span>
               </Link>
+              <Link
+                to="/profile"
+                className={`inline-flex shrink-0 items-center gap-1 text-xs font-semibold ${
+                  pathname === "/profile" ? "text-brand" : "text-muted hover:text-brand"
+                }`}
+              >
+                <UserCircle className="h-3.5 w-3.5" />
+                <span>Profile</span>
+              </Link>
             </div>
 
             <div className="flex shrink-0 items-center gap-2">
               {displayIdentity && (
-                <span className="hidden items-center gap-1 rounded-full bg-sky-50 px-2.5 py-1 text-xs font-semibold text-sky-700 sm:inline-flex">
+                <Link
+                  to="/profile"
+                  className="hidden items-center gap-1 rounded-full bg-sky-50 px-2.5 py-1 text-xs font-semibold text-sky-700 hover:bg-sky-100 sm:inline-flex"
+                  title="Open My Profile"
+                >
                   <UserCheck className="h-3.5 w-3.5" />
                   {displayIdentity}
-                </span>
+                </Link>
               )}
               <button
                 onClick={handleSignOut}

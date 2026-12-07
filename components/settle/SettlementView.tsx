@@ -1,6 +1,8 @@
 "use client";
 
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { motion, AnimatePresence } from "framer-motion";
+import { Link } from "react-router-dom";
 import {
   Copy,
   Download,
@@ -8,6 +10,7 @@ import {
   Lock,
   ArrowRight,
   CheckCircle2,
+  Check,
 } from "lucide-react";
 import type { Expense, ExpenseSplit, Trip, TripMember } from "@/types";
 import { computeNetBalances, minimizeTransactions } from "@/lib/settlement";
@@ -41,6 +44,41 @@ export function SettlementView({
   onReopenTrip?: () => Promise<void>;
 }) {
   const { toast } = useToast();
+
+  const paidStorageKey = `tripsplit_paid_txns_${trip.id}`;
+  const [paidMap, setPaidMap] = useState<Record<string, boolean>>(() => {
+    if (typeof window === "undefined") return {};
+    try {
+      const raw = localStorage.getItem(`tripsplit_paid_txns_${trip.id}`);
+      return raw ? (JSON.parse(raw) as Record<string, boolean>) : {};
+    } catch {
+      return {};
+    }
+  });
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(paidStorageKey);
+      setPaidMap(raw ? (JSON.parse(raw) as Record<string, boolean>) : {});
+    } catch {
+      setPaidMap({});
+    }
+  }, [paidStorageKey]);
+
+  function togglePaid(txnKey: string) {
+    setPaidMap((prev) => {
+      const next = { ...prev, [txnKey]: !prev[txnKey] };
+      try {
+        localStorage.setItem(paidStorageKey, JSON.stringify(next));
+      } catch {
+        // ignore storage quota errors
+      }
+      if (next[txnKey]) {
+        toast("Settlement marked as PAID!", "success");
+      }
+      return next;
+    });
+  }
 
   const totalSpend = useMemo(
     () => expenses.reduce((sum, e) => sum + Number(e.amount_in_base), 0),
@@ -151,6 +189,54 @@ export function SettlementView({
   }
 
   if (trip.status !== "closed") {
+    if (readOnly) {
+      return (
+        <div className="relative">
+          <Card className="pointer-events-none select-none blur-sm opacity-60">
+            <h3 className="mb-3 text-base font-bold text-ink">
+              Live Minimum-Transaction Settlement Preview
+            </h3>
+            <div className="space-y-2.5">
+              {(transactions.length > 0
+                ? transactions
+                : [
+                    {
+                      fromId: "a",
+                      fromName: "Member A",
+                      toId: "b",
+                      toName: "Member B",
+                      amount: 1200,
+                    },
+                  ]
+              ).map((txn, idx) => (
+                <div
+                  key={`${txn.fromId}-${txn.toId}-${idx}`}
+                  className="flex items-center justify-between rounded-xl border border-border bg-surface px-4 py-3 text-sm font-semibold"
+                >
+                  <span>
+                    {txn.fromName} → {txn.toName}
+                  </span>
+                  <span className="font-mono font-black">
+                    {formatMoney(txn.amount, trip.currency)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </Card>
+          <div className="absolute inset-0 flex items-center justify-center p-4">
+            <div className="max-w-sm rounded-2xl border border-border bg-white/90 p-5 text-center shadow-xl backdrop-blur-md">
+              <Lock className="mx-auto h-6 w-6 text-brand" />
+              <p className="mt-2 text-sm font-bold text-ink">
+                Want to see who owes what? Join the trip to unlock the settlement.
+              </p>
+              <Link to="/join" className="mt-4 inline-block">
+                <Button size="sm">Join Trip</Button>
+              </Link>
+            </div>
+          </div>
+        </div>
+      );
+    }
     return (
       <Card className="text-center">
         <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-orange-50 text-accent">
@@ -297,61 +383,118 @@ export function SettlementView({
         </Card>
       </div>
 
-      {/* Settlement Plan */}
-      <Card>
-        <div className="mb-4 flex items-center justify-between">
-          <div>
-            <h3 className="text-base font-bold text-ink">
-              Minimum-Transaction Settlement Plan
-            </h3>
-            <p className="text-xs text-muted">
-              Greedy net-balance minimization — circular debts collapsed automatically
-            </p>
+      {/* Settlement Plan (Ghost-blurred when read-only; stamped when PAID) */}
+      <div className="relative">
+        <Card className={readOnly ? "pointer-events-none select-none blur-sm opacity-60" : ""}>
+          <div className="mb-4 flex items-center justify-between">
+            <div>
+              <h3 className="text-base font-bold text-ink">
+                Minimum-Transaction Settlement Plan
+              </h3>
+              <p className="text-xs text-muted">
+                Greedy net-balance minimization — circular debts collapsed automatically
+              </p>
+            </div>
           </div>
-        </div>
 
-        {transactions.length === 0 ? (
-          <div className="flex items-center gap-2 rounded-xl bg-green-50 p-4 text-sm font-semibold text-green-800">
-            <CheckCircle2 className="h-5 w-5 text-positive" />
-            All balances are already settled at zero!
-          </div>
-        ) : (
-          <div className="space-y-2.5">
-            {transactions.map((txn, idx) => {
-              const line = `${txn.fromName} pays ${txn.toName} ${formatMoney(txn.amount, trip.currency)}`;
-              return (
-                <div
-                  key={`${txn.fromId}-${txn.toId}-${idx}`}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface px-4 py-3"
-                >
-                  <div className="flex items-center gap-2.5 text-sm font-semibold text-ink">
-                    <span className="rounded-lg bg-red-100 px-2.5 py-1 text-red-700">
-                      {txn.fromName}
-                    </span>
-                    <ArrowRight className="h-4 w-4 text-muted" />
-                    <span className="rounded-lg bg-green-100 px-2.5 py-1 text-green-700">
-                      {txn.toName}
-                    </span>
+          {transactions.length === 0 ? (
+            <div className="flex items-center gap-2 rounded-xl bg-green-50 p-4 text-sm font-semibold text-green-800">
+              <CheckCircle2 className="h-5 w-5 text-positive" />
+              All balances are already settled at zero!
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {transactions.map((txn, idx) => {
+                const txnKey = `${txn.fromId}-${txn.toId}`;
+                const isPaid = Boolean(paidMap[txnKey]);
+                const line = `${txn.fromName} pays ${txn.toName} ${formatMoney(txn.amount, trip.currency)}`;
+                return (
+                  <div
+                    key={`${txnKey}-${idx}`}
+                    className={`relative flex flex-wrap items-center justify-between gap-3 overflow-hidden rounded-xl border px-4 py-3 transition ${
+                      isPaid
+                        ? "border-emerald-300 bg-emerald-50/70"
+                        : "border-border bg-surface"
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 text-sm font-semibold text-ink">
+                      <span className="rounded-lg bg-red-100 px-2.5 py-1 text-red-700">
+                        {txn.fromName}
+                      </span>
+                      <ArrowRight className="h-4 w-4 text-muted" />
+                      <span className="rounded-lg bg-green-100 px-2.5 py-1 text-green-700">
+                        {txn.toName}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <AnimatePresence>
+                        {isPaid && (
+                          <motion.div
+                            initial={{ scale: 2.2, rotate: -18, opacity: 0 }}
+                            animate={{ scale: 1, rotate: -6, opacity: 1 }}
+                            exit={{ scale: 0.7, opacity: 0 }}
+                            transition={{
+                              type: "spring",
+                              stiffness: 340,
+                              damping: 18,
+                            }}
+                            className="rounded-md border-2 border-emerald-600 bg-emerald-500/15 px-2.5 py-0.5 text-xs font-black uppercase tracking-widest text-emerald-700 shadow-sm"
+                          >
+                            PAID
+                          </motion.div>
+                        )}
+                      </AnimatePresence>
+
+                      <span className="text-lg font-black tabular-nums text-ink">
+                        {formatMoney(txn.amount, trip.currency)}
+                      </span>
+
+                      {!readOnly && (
+                        <button
+                          type="button"
+                          onClick={() => togglePaid(txnKey)}
+                          className={`no-print inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition ${
+                            isPaid
+                              ? "border-emerald-300 bg-white text-emerald-700 hover:bg-emerald-50"
+                              : "border-brand bg-brand text-white hover:bg-sky-600"
+                          }`}
+                        >
+                          <Check className="h-3.5 w-3.5" />
+                          {isPaid ? "Paid" : "Mark as Paid"}
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => copyLine(line)}
+                        className="no-print rounded-lg border border-border bg-white p-2 text-muted hover:text-brand"
+                        title="Copy transfer"
+                      >
+                        <Copy className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-3">
-                    <span className="text-lg font-black tabular-nums text-ink">
-                      {formatMoney(txn.amount, trip.currency)}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => copyLine(line)}
-                      className="no-print rounded-lg border border-border bg-white p-2 text-muted hover:text-brand"
-                      title="Copy transfer"
-                    >
-                      <Copy className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
+          )}
+        </Card>
+
+        {readOnly && (
+          <div className="absolute inset-0 flex items-center justify-center p-4">
+            <div className="max-w-sm rounded-2xl border border-border bg-white/90 p-5 text-center shadow-xl backdrop-blur-md">
+              <Lock className="mx-auto h-6 w-6 text-brand" />
+              <p className="mt-2 text-sm font-bold text-ink">
+                Want to see who owes what? Join the trip to unlock the settlement.
+              </p>
+              <Link to="/join" className="mt-4 inline-block">
+                <Button size="sm">Join Trip</Button>
+              </Link>
+            </div>
           </div>
         )}
-      </Card>
+      </div>
 
       {/* Charts */}
       <SettlementCharts
