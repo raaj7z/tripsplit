@@ -11,9 +11,11 @@ import {
   LayoutGrid,
 } from "lucide-react";
 import { useAuth } from "@/components/providers";
+import { isDemoHidden } from "@/lib/trip-service";
 
 export default function HomePage() {
   const { user } = useAuth();
+  const demoHidden = isDemoHidden();
 
   const highlights = [
     {
@@ -85,12 +87,14 @@ export default function HomePage() {
               </>
             ) : (
               <>
-                <Link
-                  to="/demo"
-                  className="rounded-lg border border-border bg-white px-3.5 py-2 text-xs font-semibold text-ink hover:bg-slate-50 sm:text-sm"
-                >
-                  Live Demo
-                </Link>
+                {!demoHidden && (
+                  <Link
+                    to="/demo"
+                    className="rounded-lg border border-border bg-white px-3.5 py-2 text-xs font-semibold text-ink hover:bg-slate-50 sm:text-sm"
+                  >
+                    Live Demo
+                  </Link>
+                )}
                 <Link
                   to="/join"
                   className="rounded-lg border border-border bg-white px-3.5 py-2 text-xs font-semibold text-ink hover:bg-slate-50 sm:text-sm"
@@ -146,13 +150,15 @@ export default function HomePage() {
                 </>
               ) : (
                 <>
-                  <Link
-                    to="/demo"
-                    className="inline-flex items-center gap-2 rounded-xl bg-accent px-5 py-3 text-sm font-bold text-white shadow-md transition hover:bg-orange-600"
-                  >
-                    Open Rajasthan Demo Trip (No Login)
-                    <ArrowRight className="h-4 w-4" />
-                  </Link>
+                  {!demoHidden && (
+                    <Link
+                      to="/demo"
+                      className="inline-flex items-center gap-2 rounded-xl bg-accent px-5 py-3 text-sm font-bold text-white shadow-md transition hover:bg-orange-600"
+                    >
+                      Open Rajasthan Demo Trip (No Login)
+                      <ArrowRight className="h-4 w-4" />
+                    </Link>
+                  )}
                   <Link
                     to="/login"
                     className="inline-flex items-center gap-2 rounded-xl border border-border bg-white px-5 py-3 text-sm font-semibold text-ink transition hover:bg-slate-50"

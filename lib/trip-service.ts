@@ -16,6 +16,34 @@ import type {
 } from "@/types";
 
 const DEMO_STORAGE_KEY = "tripsplit_demo_rajasthan_v1";
+const DEMO_HIDDEN_KEY = "tripsplit_demo_disabled_v1";
+
+export function isDemoHidden(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return localStorage.getItem(DEMO_HIDDEN_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function setDemoHidden(hidden: boolean): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (hidden) {
+      localStorage.setItem(DEMO_HIDDEN_KEY, "1");
+      localStorage.removeItem(DEMO_STORAGE_KEY);
+    } else {
+      localStorage.removeItem(DEMO_HIDDEN_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function clearDemoBundle(): void {
+  setDemoHidden(true);
+}
 
 function loadDemoBundle(): TripBundle {
   if (typeof window === "undefined") return createInitialDemoBundle();
@@ -42,6 +70,7 @@ function saveDemoBundle(bundle: TripBundle): void {
 }
 
 export function resetDemoBundle(): TripBundle {
+  setDemoHidden(false);
   const fresh = createInitialDemoBundle();
   saveDemoBundle(fresh);
   return fresh;
@@ -116,6 +145,35 @@ export async function addTripMember(
     return member;
   }
 
+  // Ensure signed-in creator has a membership row if older trip skipped it
+  try {
+    const { data: authData } = await supabase.auth.getUser();
+    const uid = authData?.user?.id;
+    if (uid) {
+      const { data: myRows } = await supabase
+        .from("trip_members")
+        .select("id")
+        .eq("trip_id", tripId)
+        .eq("user_id", uid)
+        .limit(1);
+      if (!myRows || myRows.length === 0) {
+        const creatorName =
+          (authData.user?.user_metadata?.display_name as string | undefined) ||
+          authData.user?.email?.split("@")[0] ||
+          "Trip Organizer";
+        await supabase.from("trip_members").insert({
+          trip_id: tripId,
+          user_id: uid,
+          display_name: creatorName,
+          role: "admin",
+          joined_at: joinedAt,
+        });
+      }
+    }
+  } catch {
+    // non-fatal precheck
+  }
+
   const { data, error } = await supabase
     .from("trip_members")
     .insert({
@@ -126,8 +184,37 @@ export async function addTripMember(
     })
     .select("*")
     .single();
-  if (error || !data) throw new Error(error?.message ?? "Failed to add member");
+  if (error || !data) {
+    const msg = error?.message ?? "Failed to add member";
+    if (msg.toLowerCase().includes("row-level security")) {
+      throw new Error(
+        "Permission blocked by Supabase RLS on trip_members. Run supabase/migrations/003_fix_rls_and_admin.sql in Supabase SQL Editor, or ensure you are a trip organizer."
+      );
+    }
+    throw new Error(msg);
+  }
   return data as TripMember;
+}
+
+export async function removeTripMember(
+  tripId: string,
+  memberId: string
+): Promise<void> {
+  const supabase = createClient();
+
+  if (isDemoTripId(tripId) || !supabase) {
+    const bundle = loadDemoBundle();
+    bundle.members = bundle.members.filter((m) => m.id !== memberId);
+    saveDemoBundle(bundle);
+    return;
+  }
+
+  const { error } = await supabase
+    .from("trip_members")
+    .delete()
+    .eq("id", memberId)
+    .eq("trip_id", tripId);
+  if (error) throw new Error(error.message);
 }
 
 export async function setMemberLeftStatus(

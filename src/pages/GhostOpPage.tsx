@@ -32,7 +32,10 @@ import { downloadCsv, escapeCsv } from "@/lib/export";
 import {
   addTripMember,
   fetchTripBundle,
+  isDemoHidden,
+  removeTripMember,
   resetDemoBundle,
+  setDemoHidden,
   setMemberLeftStatus,
   setMemberRole,
   updateTripStatus,
@@ -198,6 +201,7 @@ export default function GhostOpPage() {
 
   // Local Demo fallback state (always available even without service role key)
   const [demoBundle, setDemoBundle] = useState<TripBundle | null>(null);
+  const [demoHidden, setDemoHiddenState] = useState(() => isDemoHidden());
   const [demoMemberName, setDemoMemberName] = useState("");
   const [demoMemberRole, setDemoMemberRole] = useState<MemberRole>("member");
   const [busyDemoMemberId, setBusyDemoMemberId] = useState<string | null>(null);
@@ -387,17 +391,32 @@ export default function GhostOpPage() {
     if (!newUserEmail.trim() || !newUserPassword) return;
     setCreatingUser(true);
     try {
-      await postAdmin({
+      const created = await postAdmin<{ ok: boolean; userId: string }>({
         action: "create-user",
         email: newUserEmail.trim(),
         displayName: newUserName.trim() || undefined,
         userPassword: newUserPassword,
       });
-      notify("ok", `Created verified user account for ${newUserEmail.trim()}.`);
+      const emailClean = newUserEmail.trim();
+      const nameClean = newUserName.trim() || emailClean.split("@")[0] || emailClean;
+      setUsers((prev) => [
+        {
+          id: created.userId,
+          email: emailClean,
+          displayName: nameClean,
+          createdAt: new Date().toISOString(),
+          lastSignInAt: null,
+          isBlocked: false,
+          bannedUntil: null,
+          tripCount: 0,
+          adminTripCount: 0,
+        },
+        ...prev,
+      ]);
+      notify("ok", `Created verified user account for ${emailClean}.`);
       setNewUserEmail("");
       setNewUserName("");
       setNewUserPassword("");
-      await refreshConsole();
     } catch (err) {
       notify("err", err instanceof Error ? err.message : "Failed to create user");
     } finally {
@@ -407,19 +426,24 @@ export default function GhostOpPage() {
 
   async function handleToggleBlock(u: AdminUserRow) {
     setBusyUserId(u.id);
+    const nextBlocked = !u.isBlocked;
     try {
       await postAdmin({
         action: u.isBlocked ? "unblock-user" : "block-user",
         userId: u.id,
         email: u.email,
       });
+      setUsers((prev) =>
+        prev.map((row) =>
+          row.id === u.id ? { ...row, isBlocked: nextBlocked } : row
+        )
+      );
       notify(
         "ok",
-        u.isBlocked
-          ? `Unblocked ${u.email}. Sign-in access restored.`
-          : `Blocked ${u.email} for 10 years.`
+        nextBlocked
+          ? `Blocked ${u.email} for 10 years.`
+          : `Unblocked ${u.email}. Sign-in access restored.`
       );
-      await refreshConsole();
     } catch (err) {
       notify("err", err instanceof Error ? err.message : "Moderation update failed");
     } finally {
@@ -436,8 +460,8 @@ export default function GhostOpPage() {
         email: u.email,
       });
       setConfirmDeleteUserId(null);
+      setUsers((prev) => prev.filter((row) => row.id !== u.id));
       notify("ok", `Deleted user ${u.email} permanently.`);
-      await refreshConsole();
     } catch (err) {
       notify("err", err instanceof Error ? err.message : "Delete user failed");
     } finally {
@@ -445,19 +469,21 @@ export default function GhostOpPage() {
     }
   }
 
-  // Demo member controls
+  // Demo member controls (optimistic & instant)
   async function handleAddDemoMember(e: React.FormEvent) {
     e.preventDefault();
     if (!demoMemberName.trim()) return;
     setBusyDemoMemberId("new");
     try {
-      await addTripMember(DEMO_TRIP_ID, {
+      const added = await addTripMember(DEMO_TRIP_ID, {
         displayName: demoMemberName.trim(),
         role: demoMemberRole,
       });
-      notify("ok", `Added "${demoMemberName.trim()}" to Rajasthan Demo trip.`);
+      setDemoBundle((prev) =>
+        prev ? { ...prev, members: [...prev.members, added] } : prev
+      );
+      notify("ok", `Added "${added.display_name}" to Rajasthan Demo trip.`);
       setDemoMemberName("");
-      await loadDemoData();
     } catch (err) {
       notify("err", err instanceof Error ? err.message : "Failed to add demo member");
     } finally {
@@ -467,9 +493,19 @@ export default function GhostOpPage() {
 
   async function handleToggleDemoLeft(memberId: string, currentlyLeft: boolean) {
     setBusyDemoMemberId(memberId);
+    const nextLeftAt = currentlyLeft ? null : new Date().toISOString();
+    setDemoBundle((prev) =>
+      prev
+        ? {
+            ...prev,
+            members: prev.members.map((m) =>
+              m.id === memberId ? { ...m, left_at: nextLeftAt } : m
+            ),
+          }
+        : prev
+    );
     try {
       await setMemberLeftStatus(DEMO_TRIP_ID, memberId, !currentlyLeft);
-      await loadDemoData();
       notify(
         "ok",
         currentlyLeft
@@ -477,6 +513,7 @@ export default function GhostOpPage() {
           : "Member marked as left (blocked from new expense splits)."
       );
     } catch (err) {
+      await loadDemoData();
       notify("err", err instanceof Error ? err.message : "Update failed");
     } finally {
       setBusyDemoMemberId(null);
@@ -485,13 +522,44 @@ export default function GhostOpPage() {
 
   async function handleToggleDemoRole(memberId: string, role: MemberRole) {
     setBusyDemoMemberId(memberId);
+    const nextRole: MemberRole = role === "admin" ? "member" : "admin";
+    setDemoBundle((prev) =>
+      prev
+        ? {
+            ...prev,
+            members: prev.members.map((m) =>
+              m.id === memberId ? { ...m, role: nextRole } : m
+            ),
+          }
+        : prev
+    );
     try {
-      const nextRole: MemberRole = role === "admin" ? "member" : "admin";
       await setMemberRole(DEMO_TRIP_ID, memberId, nextRole);
-      await loadDemoData();
       notify("ok", `Updated member role to ${nextRole}.`);
     } catch (err) {
+      await loadDemoData();
       notify("err", err instanceof Error ? err.message : "Role update failed");
+    } finally {
+      setBusyDemoMemberId(null);
+    }
+  }
+
+  async function handleRemoveDemoMember(memberId: string, name: string) {
+    setBusyDemoMemberId(memberId);
+    setDemoBundle((prev) =>
+      prev
+        ? {
+            ...prev,
+            members: prev.members.filter((m) => m.id !== memberId),
+          }
+        : prev
+    );
+    try {
+      await removeTripMember(DEMO_TRIP_ID, memberId);
+      notify("ok", `Removed "${name}" from Demo trip roster.`);
+    } catch (err) {
+      await loadDemoData();
+      notify("err", err instanceof Error ? err.message : "Remove failed");
     } finally {
       setBusyDemoMemberId(null);
     }
@@ -510,13 +578,22 @@ export default function GhostOpPage() {
         tripOperation,
       });
       setConfirmDeleteTripId(null);
+      if (tripOperation === "delete") {
+        setTrips((prev) => prev.filter((row) => row.id !== trip.id));
+      } else {
+        const nextStatus = tripOperation === "close" ? "closed" : "active";
+        setTrips((prev) =>
+          prev.map((row) =>
+            row.id === trip.id ? { ...row, status: nextStatus } : row
+          )
+        );
+      }
       notify(
         "ok",
         tripOperation === "delete"
           ? `Deleted trip "${trip.name}".`
           : `Trip "${trip.name}" is now ${tripOperation === "close" ? "closed" : "active"}.`
       );
-      await refreshConsole();
     } catch (err) {
       notify("err", err instanceof Error ? err.message : "Trip action failed");
     } finally {
@@ -527,18 +604,44 @@ export default function GhostOpPage() {
   async function handleToggleDemoTripStatus() {
     if (!demoBundle) return;
     const nextStatus = demoBundle.trip.status === "active" ? "closed" : "active";
+    setDemoBundle((prev) =>
+      prev ? { ...prev, trip: { ...prev.trip, status: nextStatus } } : prev
+    );
     try {
       await updateTripStatus(DEMO_TRIP_ID, nextStatus);
-      await loadDemoData();
       notify("ok", `Rajasthan Demo trip marked ${nextStatus}.`);
     } catch (err) {
+      await loadDemoData();
       notify("err", err instanceof Error ? err.message : "Could not update demo trip");
     }
   }
 
+  async function handleToggleDemoRemoved(disable: boolean) {
+    setDemoHidden(disable);
+    setDemoHiddenState(disable);
+    if (!disable) {
+      const fresh = resetDemoBundle();
+      setDemoBundle(fresh);
+    } else {
+      setDemoBundle(null);
+    }
+    try {
+      await postAdmin({ action: "toggle-demo", demoEnabled: !disable });
+    } catch {
+      // local removal still succeeded cleanly
+    }
+    notify(
+      "ok",
+      disable
+        ? "Demo mode removed and hidden from Home & /demo."
+        : "Demo trip restored and enabled."
+    );
+  }
+
   function handleResetDemo() {
-    resetDemoBundle();
-    void loadDemoData();
+    const fresh = resetDemoBundle();
+    setDemoHiddenState(false);
+    setDemoBundle(fresh);
     notify("ok", "Rajasthan Demo trip restored to clean baseline.");
   }
 
@@ -975,22 +1078,40 @@ export default function GhostOpPage() {
           <div className="space-y-6">
             {requiresServiceRoleUsers && (
               <div className="rounded-2xl border border-amber-500/35 bg-amber-500/10 p-4 text-xs text-amber-200">
-                <div className="flex items-start gap-2.5">
-                  <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
-                  <div className="space-y-1">
-                    <p className="font-semibold text-amber-100">
-                      Live Supabase Auth directory requires{" "}
-                      <code className="rounded bg-slate-950/60 px-1.5 py-0.5">
-                        SUPABASE_SERVICE_ROLE_KEY
-                      </code>
-                    </p>
-                    <p className="text-amber-200/85">
-                      Add your Supabase project&apos;s <code className="font-mono">service_role</code>{" "}
-                      secret to <code className="font-mono">.env.local</code> and Vercel
-                      Environment Variables to create, block, unblock, or delete real user accounts
-                      from this console. Meanwhile, local demo roster controls below remain active.
-                    </p>
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="flex items-start gap-2.5">
+                    <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+                    <div className="space-y-1">
+                      <p className="font-semibold text-amber-100">
+                        Registered Users Directory requires{" "}
+                        <code className="rounded bg-slate-950/60 px-1.5 py-0.5">
+                          SUPABASE_SERVICE_ROLE_KEY
+                        </code>{" "}
+                        (or{" "}
+                        <code className="rounded bg-slate-950/60 px-1.5 py-0.5">
+                          SUPABASE_SECRET_KEY
+                        </code>
+                        )
+                      </p>
+                      <p className="text-amber-200/85">
+                        Supabase protects <code className="font-mono">auth.users</code> behind
+                        your project&apos;s secret key (never exposed to browsers). Copy your
+                        Supabase <code className="font-mono">service_role</code> /{" "}
+                        <code className="font-mono">sb_secret_...</code> key into Vercel
+                        Environment Variables and redeploy to list, add, block, and delete
+                        registered users here.
+                      </p>
+                    </div>
                   </div>
+                  <button
+                    type="button"
+                    disabled={loadingData}
+                    onClick={() => void refreshConsole()}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-amber-400/40 bg-slate-950/60 px-3 py-1.5 text-[11px] font-semibold text-amber-200 hover:bg-slate-900"
+                  >
+                    <RefreshCw className={`h-3 w-3 ${loadingData ? "animate-spin" : ""}`} />
+                    Re-check Env Key
+                  </button>
                 </div>
               </div>
             )}
@@ -1282,10 +1403,19 @@ export default function GhostOpPage() {
                           className={`rounded-lg border px-2 py-1 text-[11px] font-medium ${
                             hasLeft
                               ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-300"
-                              : "border-rose-500/35 bg-rose-500/10 text-rose-300"
+                              : "border-amber-500/35 bg-amber-500/10 text-amber-300"
                           }`}
                         >
                           {hasLeft ? "Rejoin" : "Mark Left"}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busyDemoMemberId === m.id}
+                          onClick={() => void handleRemoveDemoMember(m.id, m.display_name)}
+                          className="rounded-lg border border-rose-500/35 bg-rose-500/10 px-2 py-1 text-[11px] font-medium text-rose-300 hover:bg-rose-500/20"
+                          title="Remove member from demo"
+                        >
+                          Remove
                         </button>
                       </div>
                     </div>
@@ -1448,41 +1578,68 @@ export default function GhostOpPage() {
                   </h3>
                   <span
                     className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                      demoBundle?.trip.status === "closed"
-                        ? "bg-slate-700 text-slate-300"
-                        : "bg-emerald-500/15 text-emerald-300"
+                      demoHidden
+                        ? "bg-rose-500/15 text-rose-300"
+                        : demoBundle?.trip.status === "closed"
+                          ? "bg-slate-700 text-slate-300"
+                          : "bg-emerald-500/15 text-emerald-300"
                     }`}
                   >
-                    {demoBundle?.trip.status || "active"}
+                    {demoHidden ? "removed" : demoBundle?.trip.status || "active"}
                   </span>
                 </div>
                 <p className="text-xs text-slate-400">
-                  {demoBundle
-                    ? `${demoBundle.members.length} members · ${demoBundle.expenses.length} expenses · ${demoBundle.stops.length} stops`
-                    : "Local interactive sandbox dataset"}
+                  {demoHidden
+                    ? "Demo mode is disabled and hidden from public navigation."
+                    : demoBundle
+                      ? `${demoBundle.members.length} members · ${demoBundle.expenses.length} expenses · ${demoBundle.stops.length} stops`
+                      : "Local interactive sandbox dataset"}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
+                {!demoHidden && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => navigate("/demo")}
+                      className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-800"
+                    >
+                      Open Demo
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleToggleDemoTripStatus()}
+                      className="rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-300 hover:bg-amber-500/20"
+                    >
+                      {demoBundle?.trip.status === "closed" ? "Reopen Demo" : "Close Demo"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleResetDemo}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-800"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" /> Reset Baseline
+                    </button>
+                  </>
+                )}
                 <button
                   type="button"
-                  onClick={() => navigate("/demo")}
-                  className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-800"
+                  onClick={() => void handleToggleDemoRemoved(!demoHidden)}
+                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold ${
+                    demoHidden
+                      ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20"
+                      : "border-rose-500/35 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20"
+                  }`}
                 >
-                  Open Demo
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleToggleDemoTripStatus()}
-                  className="rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-300 hover:bg-amber-500/20"
-                >
-                  {demoBundle?.trip.status === "closed" ? "Reopen Demo" : "Close Demo"}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleResetDemo}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-300 hover:bg-rose-500/20"
-                >
-                  <RotateCcw className="h-3.5 w-3.5" /> Reset Baseline
+                  {demoHidden ? (
+                    <>
+                      <RotateCcw className="h-3.5 w-3.5" /> Restore Demo
+                    </>
+                  ) : (
+                    <>
+                      <Trash2 className="h-3.5 w-3.5" /> Remove Demo
+                    </>
+                  )}
                 </button>
               </div>
             </div>

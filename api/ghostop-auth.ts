@@ -30,7 +30,8 @@ interface GhostOpReq {
     | "unblock-user"
     | "delete-user"
     | "list-trips"
-    | "trip-action";
+    | "trip-action"
+    | "toggle-demo";
   username?: string;
   password?: string;
   sessionToken?: string;
@@ -48,16 +49,28 @@ interface GhostOpReq {
   // Trip management fields
   tripId?: string;
   tripOperation?: "close" | "reopen" | "delete";
+  // Demo flag
+  demoEnabled?: boolean;
 }
 
 const DEV_GHOST_FALLBACK = "ghostop-local-dev";
+let serverDemoEnabled = true;
+
+function getServiceRoleKey(): string {
+  return (
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    process.env.SUPABASE_SECRET_KEY ||
+    process.env.SUPABASE_SERVICE_KEY ||
+    ""
+  ).trim();
+}
 
 function getSupabaseAdmin() {
   const url =
     process.env.NEXT_PUBLIC_SUPABASE_URL ||
     process.env.VITE_SUPABASE_URL ||
     process.env.SUPABASE_URL;
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const serviceKey = getServiceRoleKey();
   if (!url || !serviceKey) return null;
   return createClient(url, serviceKey, {
     auth: { autoRefreshToken: false, persistSession: false },
@@ -126,7 +139,10 @@ export default async function handler(
   ) as GhostOpReq;
 
   if (body.action === "public-settings") {
-    return res.status(200).json(getPublicAiSettings());
+    return res.status(200).json({
+      ...getPublicAiSettings(),
+      demoEnabled: serverDemoEnabled,
+    });
   }
 
   if (body.action === "login") {
@@ -186,13 +202,25 @@ export default async function handler(
           (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
             process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY)
       ),
-      serviceRoleConfigured: Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY),
+      serviceRoleConfigured: Boolean(getServiceRoleKey()),
       anthropicConfigured: Boolean(process.env.ANTHROPIC_API_KEY),
       inviteSecretConfigured: Boolean(process.env.INVITE_TOKEN_SECRET),
       ghostopPasswordConfigured: Boolean(configuredPass),
+      demoEnabled: serverDemoEnabled,
       environment: process.env.VERCEL_ENV || process.env.NODE_ENV || "development",
       aiSettings: getPublicAiSettings(),
     });
+  }
+
+  if (body.action === "toggle-demo") {
+    if (typeof body.demoEnabled === "boolean") {
+      serverDemoEnabled = body.demoEnabled;
+      recordAuditEvent(
+        "trip_admin_action",
+        body.demoEnabled ? "Restored Demo Trip sandbox" : "Removed/disabled Demo Trip sandbox"
+      );
+    }
+    return res.status(200).json({ ok: true, demoEnabled: serverDemoEnabled });
   }
 
   if (body.action === "update-ai") {
