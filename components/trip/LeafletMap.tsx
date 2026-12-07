@@ -1,18 +1,55 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import type { Stop } from "@/types";
 import { TRAVEL_MODES } from "@/lib/utils";
 
+function createSafePopupElement(stop: Stop, index: number): HTMLElement {
+  const root = document.createElement("div");
+  root.style.fontFamily = "Inter, sans-serif";
+  root.style.minWidth = "140px";
+
+  const title = document.createElement("div");
+  title.style.fontWeight = "700";
+  title.style.fontSize = "13px";
+  title.style.color = "#0F172A";
+  title.textContent = `${index + 1}. ${stop.name}`;
+  root.appendChild(title);
+
+  if (stop.duration_hours !== null && stop.duration_hours !== undefined) {
+    const dur = document.createElement("div");
+    dur.style.fontSize = "11px";
+    dur.style.color = "#64748B";
+    dur.style.marginTop = "2px";
+    dur.textContent = `Stay: ${stop.duration_hours}h`;
+    root.appendChild(dur);
+  }
+
+  if (stop.notes) {
+    const notes = document.createElement("div");
+    notes.style.fontSize = "11px";
+    notes.style.color = "#334155";
+    notes.style.marginTop = "4px";
+    notes.textContent = stop.notes;
+    root.appendChild(notes);
+  }
+
+  return root;
+}
+
 export default function LeafletMap({ stops }: { stops: Stop[] }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
 
-  const geoStops = [...stops]
-    .sort((a, b) => a.position - b.position)
-    .filter((s) => s.lat !== null && s.lng !== null);
+  const geoStops = useMemo(
+    () =>
+      [...stops]
+        .sort((a, b) => a.position - b.position)
+        .filter((s) => s.lat !== null && s.lng !== null),
+    [stops]
+  );
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -32,7 +69,6 @@ export default function LeafletMap({ stops }: { stops: Stop[] }) {
 
     const map = mapRef.current;
 
-    // Clear existing non-tile layers
     map.eachLayer((layer) => {
       if (!(layer instanceof L.TileLayer)) {
         map.removeLayer(layer);
@@ -43,7 +79,6 @@ export default function LeafletMap({ stops }: { stops: Stop[] }) {
 
     const latLngs: L.LatLngExpression[] = [];
 
-    // Draw color-coded legs
     for (let i = 1; i < geoStops.length; i++) {
       const prev = geoStops[i - 1];
       const curr = geoStops[i];
@@ -63,10 +98,10 @@ export default function LeafletMap({ stops }: { stops: Stop[] }) {
       ).addTo(map);
     }
 
-    // Draw numbered markers
     geoStops.forEach((stop, index) => {
       const lat = Number(stop.lat);
       const lng = Number(stop.lng);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
       latLngs.push([lat, lng]);
 
       const mode = stop.travel_mode_from_prev;
@@ -79,15 +114,9 @@ export default function LeafletMap({ stops }: { stops: Stop[] }) {
         iconAnchor: [14, 14],
       });
 
-      const popupHtml = `
-        <div style="font-family:Inter,sans-serif;min-width:140px;">
-          <div style="font-weight:700;font-size:13px;color:#0F172A;">${index + 1}. ${stop.name}</div>
-          ${stop.duration_hours ? `<div style="font-size:11px;color:#64748B;margin-top:2px;">Stay: ${stop.duration_hours}h</div>` : ""}
-          ${stop.notes ? `<div style="font-size:11px;color:#334155;margin-top:4px;">${stop.notes}</div>` : ""}
-        </div>
-      `;
-
-      L.marker([lat, lng], { icon }).bindPopup(popupHtml).addTo(map);
+      L.marker([lat, lng], { icon })
+        .bindPopup(createSafePopupElement(stop, index))
+        .addTo(map);
     });
 
     if (latLngs.length === 1) {
@@ -116,7 +145,7 @@ export default function LeafletMap({ stops }: { stops: Stop[] }) {
 
   return (
     <div className="overflow-hidden rounded-xl border border-border bg-white shadow-sm">
-      <div ref={containerRef} className="h-80 w-full z-0" />
+      <div ref={containerRef} className="z-0 h-80 w-full" />
       <div className="flex flex-wrap items-center gap-3 border-t border-border bg-surface px-4 py-2 text-[11px] text-muted">
         {Object.entries(TRAVEL_MODES).map(([key, info]) => (
           <span key={key} className="inline-flex items-center gap-1.5 font-medium">

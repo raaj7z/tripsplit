@@ -37,6 +37,10 @@ export default function NewTripPage() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (endDate < startDate) {
+      toast("End date must be on or after start date", "error");
+      return;
+    }
     if (!supabase) {
       toast("Supabase is not configured — launching Demo Trip instead.", "info");
       navigate("/demo");

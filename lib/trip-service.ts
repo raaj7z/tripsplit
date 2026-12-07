@@ -328,6 +328,24 @@ export async function reorderStop(
   }
 }
 
+const MAX_RECEIPT_BYTES = 5 * 1024 * 1024;
+const ALLOWED_IMAGE_TYPES = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/gif",
+]);
+
+export function validateReceiptFile(file: File): string | null {
+  if (!ALLOWED_IMAGE_TYPES.has(file.type)) {
+    return "Receipt must be a JPEG, PNG, WebP, or GIF image.";
+  }
+  if (file.size > MAX_RECEIPT_BYTES) {
+    return "Receipt file size must be 5 MB or smaller.";
+  }
+  return null;
+}
+
 export async function createExpense(
   tripId: string,
   input: {
@@ -347,10 +365,15 @@ export async function createExpense(
 ): Promise<{ queuedOffline: boolean }> {
   const supabase = createClient();
 
+  let receiptUrl: string | null = null;
+  if (input.receiptFile) {
+    const fileErr = validateReceiptFile(input.receiptFile);
+    if (fileErr) throw new Error(fileErr);
+  }
+
   if (isDemoTripId(tripId) || !supabase) {
     const bundle = loadDemoBundle();
     const expId = `e-${Date.now()}`;
-    let receiptUrl: string | null = null;
     if (input.receiptFile) {
       receiptUrl = await fileToDataUrl(input.receiptFile);
     }
@@ -405,13 +428,14 @@ export async function createExpense(
     return { queuedOffline: true };
   }
 
-  let receiptUrl: string | null = null;
   if (input.receiptFile) {
-    const ext = input.receiptFile.name.split(".").pop() ?? "jpg";
-    const path = `${tripId}/${Date.now()}.${ext}`;
+    const ext = (input.receiptFile.name.split(".").pop() ?? "jpg")
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, "");
+    const path = `${tripId}/${Date.now()}.${ext || "jpg"}`;
     const { error: uploadErr } = await supabase.storage
       .from("receipts")
-      .upload(path, input.receiptFile);
+      .upload(path, input.receiptFile, { contentType: input.receiptFile.type });
     if (!uploadErr) {
       const { data: pub } = supabase.storage.from("receipts").getPublicUrl(path);
       receiptUrl = pub.publicUrl;
@@ -452,6 +476,117 @@ export async function createExpense(
   }
 
   return { queuedOffline: false };
+}
+
+export async function updateExpense(
+  tripId: string,
+  expenseId: string,
+  input: {
+    title: string;
+    amount: number;
+    currency: string;
+    amount_in_base: number;
+    category: ExpenseCategory;
+    expense_date: string;
+    paid_by: string;
+    split_type: SplitType;
+    is_fixed_cost: boolean;
+    notes: string | null;
+    existingReceiptUrl?: string | null;
+    splits: { member_id: string; amount: number; override_eligible: boolean }[];
+    receiptFile?: File | null;
+  }
+): Promise<void> {
+  const supabase = createClient();
+
+  let receiptUrl: string | null = input.existingReceiptUrl ?? null;
+  if (input.receiptFile) {
+    const fileErr = validateReceiptFile(input.receiptFile);
+    if (fileErr) throw new Error(fileErr);
+  }
+
+  if (isDemoTripId(tripId) || !supabase) {
+    const bundle = loadDemoBundle();
+    if (input.receiptFile) {
+      receiptUrl = await fileToDataUrl(input.receiptFile);
+    }
+    bundle.expenses = bundle.expenses.map((e) =>
+      e.id === expenseId
+        ? {
+            ...e,
+            title: input.title.trim(),
+            amount: input.amount,
+            currency: input.currency,
+            amount_in_base: input.amount_in_base,
+            category: input.category,
+            expense_date: input.expense_date,
+            paid_by: input.paid_by,
+            split_type: input.split_type,
+            is_fixed_cost: input.is_fixed_cost,
+            notes: input.notes,
+            receipt_url: receiptUrl,
+          }
+        : e
+    );
+    bundle.splits = [
+      ...bundle.splits.filter((s) => s.expense_id !== expenseId),
+      ...input.splits.map((s) => ({
+        id: `${expenseId}-${s.member_id}`,
+        expense_id: expenseId,
+        member_id: s.member_id,
+        amount: s.amount,
+        override_eligible: s.override_eligible,
+      })),
+    ];
+    saveDemoBundle(bundle);
+    return;
+  }
+
+  if (input.receiptFile) {
+    const ext = (input.receiptFile.name.split(".").pop() ?? "jpg")
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, "");
+    const path = `${tripId}/${Date.now()}.${ext || "jpg"}`;
+    const { error: uploadErr } = await supabase.storage
+      .from("receipts")
+      .upload(path, input.receiptFile, { contentType: input.receiptFile.type });
+    if (!uploadErr) {
+      const { data: pub } = supabase.storage.from("receipts").getPublicUrl(path);
+      receiptUrl = pub.publicUrl;
+    }
+  }
+
+  const { error } = await supabase
+    .from("expenses")
+    .update({
+      title: input.title.trim(),
+      amount: input.amount,
+      currency: input.currency,
+      amount_in_base: input.amount_in_base,
+      category: input.category,
+      expense_date: input.expense_date,
+      paid_by: input.paid_by,
+      split_type: input.split_type,
+      is_fixed_cost: input.is_fixed_cost,
+      notes: input.notes,
+      receipt_url: receiptUrl,
+    })
+    .eq("id", expenseId);
+
+  if (error) throw new Error(error.message);
+
+  await supabase.from("expense_splits").delete().eq("expense_id", expenseId);
+  if (input.splits.length > 0) {
+    const { error: splitErr } = await supabase.from("expense_splits").insert(
+      input.splits.map((s) => ({
+        expense_id: expenseId,
+        member_id: s.member_id,
+        amount: s.amount,
+        override_eligible: s.override_eligible,
+      }))
+    );
+    if (splitErr) throw new Error(splitErr.message);
+  }
 }
 
 export async function deleteExpense(tripId: string, expenseId: string): Promise<void> {

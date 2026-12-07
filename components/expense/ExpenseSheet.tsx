@@ -3,7 +3,14 @@
 import { useEffect, useMemo, useState } from "react";
 import * as Checkbox from "@radix-ui/react-checkbox";
 import { Check, Upload, Lock } from "lucide-react";
-import type { ExpenseCategory, SplitType, TripMember } from "@/types";
+import type {
+  Expense,
+  ExpenseCategory,
+  ExpenseSplit,
+  SplitType,
+  TripMember,
+} from "@/types";
+import { validateReceiptFile } from "@/lib/trip-service";
 import {
   SUPPORTED_CURRENCIES,
   convertToBase,
@@ -23,6 +30,8 @@ export function ExpenseSheet({
   members,
   baseCurrency,
   defaultDate,
+  editingExpense = null,
+  editingSplits = [],
   onSubmitExpense,
 }: {
   open: boolean;
@@ -30,6 +39,8 @@ export function ExpenseSheet({
   members: TripMember[];
   baseCurrency: string;
   defaultDate?: string;
+  editingExpense?: Expense | null;
+  editingSplits?: ExpenseSplit[];
   onSubmitExpense: (payload: {
     title: string;
     amount: number;
@@ -41,6 +52,7 @@ export function ExpenseSheet({
     split_type: SplitType;
     is_fixed_cost: boolean;
     notes: string | null;
+    existingReceiptUrl?: string | null;
     splits: { member_id: string; amount: number; override_eligible: boolean }[];
     receiptFile?: File | null;
   }) => Promise<void>;
@@ -83,9 +95,32 @@ export function ExpenseSheet({
     );
   }, [members, expenseDate, overrides]);
 
-  // Reset form defaults when opened
+  // Reset or populate form when opened
   useEffect(() => {
     if (!open) return;
+    if (editingExpense) {
+      setTitle(editingExpense.title);
+      setAmount(String(editingExpense.amount));
+      setCurrency(editingExpense.currency);
+      setCategory(editingExpense.category);
+      setExpenseDate(editingExpense.expense_date);
+      setPaidBy(editingExpense.paid_by);
+      setSplitType(editingExpense.split_type);
+      setIsFixedCost(editingExpense.is_fixed_cost);
+      const ov: Record<string, boolean> = {};
+      const ex: Record<string, string> = {};
+      editingSplits.forEach((s) => {
+        if (s.override_eligible) ov[s.member_id] = true;
+        ex[s.member_id] = String(s.amount);
+      });
+      setOverrides(ov);
+      setExactAmounts(ex);
+      setSelectedIds(editingSplits.map((s) => s.member_id));
+      setNotes(editingExpense.notes ?? "");
+      setReceiptFile(null);
+      setReceiptPreview(editingExpense.receipt_url);
+      return;
+    }
     setTitle("");
     setAmount("");
     setCurrency(baseCurrency);
@@ -99,15 +134,16 @@ export function ExpenseSheet({
     setNotes("");
     setReceiptFile(null);
     setReceiptPreview(null);
-  }, [open, baseCurrency, today, members]);
+  }, [open, baseCurrency, today, members, editingExpense, editingSplits]);
 
-  // Auto-select eligible members when date/overrides change
+  // Auto-select eligible members when date/overrides change (only in create mode)
   useEffect(() => {
+    if (editingExpense) return;
     const eligible = members
       .filter((m) => eligibilityMap[m.id]?.effective)
       .map((m) => m.id);
     setSelectedIds(eligible);
-  }, [members, eligibilityMap]);
+  }, [members, eligibilityMap, editingExpense]);
 
   // Live currency conversion preview via Frankfurter
   useEffect(() => {
@@ -208,6 +244,7 @@ export function ExpenseSheet({
         split_type: splitType,
         is_fixed_cost: isFixedCost,
         notes: notes.trim() || null,
+        existingReceiptUrl: editingExpense?.receipt_url ?? null,
         splits: splitRows,
         receiptFile,
       });
@@ -225,7 +262,7 @@ export function ExpenseSheet({
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
-        title="Add Expense"
+        title={editingExpense ? "Edit Expense" : "Add Expense"}
         description="Temporal eligibility automatically excludes late joiners and early leavers unless overridden."
       >
         <form onSubmit={handleSubmit} className="space-y-4 pb-4">
@@ -498,12 +535,18 @@ export function ExpenseSheet({
                 className="hidden"
                 onChange={(e) => {
                   const file = e.target.files?.[0] ?? null;
-                  setReceiptFile(file);
                   if (file) {
-                    const url = URL.createObjectURL(file);
-                    setReceiptPreview(url);
+                    const err = validateReceiptFile(file);
+                    if (err) {
+                      toast(err, "error");
+                      e.target.value = "";
+                      return;
+                    }
+                    setReceiptFile(file);
+                    setReceiptPreview(URL.createObjectURL(file));
                   } else {
-                    setReceiptPreview(null);
+                    setReceiptFile(null);
+                    setReceiptPreview(editingExpense?.receipt_url ?? null);
                   }
                 }}
               />
@@ -531,7 +574,11 @@ export function ExpenseSheet({
           </div>
 
           <Button type="submit" disabled={submitting} className="w-full" size="lg">
-            {submitting ? "Saving Expense..." : "Save Expense"}
+            {submitting
+              ? "Saving Expense..."
+              : editingExpense
+                ? "Update Expense"
+                : "Save Expense"}
           </Button>
         </form>
       </SheetContent>

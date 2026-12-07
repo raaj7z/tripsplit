@@ -1,8 +1,14 @@
 import type { Expense, ExpenseSplit, TripMember } from "@/types";
 
-function escapeCsv(val: unknown): string {
-  const s = String(val ?? "");
-  if (/[",\n]/.test(s)) {
+const FORMULA_PREFIX = /^[=+\-@\t\r]/;
+
+export function escapeCsv(val: unknown): string {
+  let s = String(val ?? "");
+  // Prevent CSV / spreadsheet formula injection
+  if (FORMULA_PREFIX.test(s)) {
+    s = `'${s}`;
+  }
+  if (/[",\n\r]/.test(s)) {
     return `"${s.replace(/"/g, '""')}"`;
   }
   return s;
@@ -32,15 +38,15 @@ export function buildExpensesCsv(
   const rows = expenses.map((e) => {
     const expSplits = splits
       .filter((s) => s.expense_id === e.id)
-      .map((s) => `${memberName[s.member_id] ?? "Unknown"}:${s.amount.toFixed(2)}`)
+      .map((s) => `${memberName[s.member_id] ?? "Unknown"}:${Number(s.amount).toFixed(2)}`)
       .join("; ");
     return [
       e.expense_date,
       e.title,
       e.category,
-      e.amount.toFixed(2),
+      Number(e.amount).toFixed(2),
       e.currency,
-      e.amount_in_base.toFixed(2),
+      Number(e.amount_in_base).toFixed(2),
       memberName[e.paid_by] ?? "Unknown",
       e.split_type,
       e.is_fixed_cost ? "Yes" : "No",
@@ -51,7 +57,7 @@ export function buildExpensesCsv(
       .join(",");
   });
 
-  return [header.join(","), ...rows].join("\n");
+  return [header.map(escapeCsv).join(","), ...rows].join("\n");
 }
 
 export function downloadCsv(filename: string, csvContent: string): void {

@@ -3,6 +3,9 @@ import assert from "node:assert/strict";
 import { eligibleMemberIds, isMemberEligibleForExpense } from "../lib/temporal.ts";
 import { computeEqualSplits, validateExactSplits } from "../lib/splitting.ts";
 import { computeNetBalances, minimizeTransactions } from "../lib/settlement.ts";
+import { escapeCsv } from "../lib/export.ts";
+import { sanitizeSummaryInput } from "../lib/summary-helper.ts";
+import { createInitialDemoBundle } from "../lib/demo-data.ts";
 
 test("Edge Case 1: Person joins mid-trip is excluded from earlier expenses unless overridden", () => {
   const members = [
@@ -49,7 +52,6 @@ test("Exact split validation catches mismatches", () => {
 });
 
 test("Edge Case 6: Circular debts (A->B->C->A) collapse to minimum transactions", () => {
-  // Aman paid 300 for Riya; Riya paid 300 for Karan; Karan paid 300 for Aman
   const expenses = [
     { amount_in_base: 300, paid_by: "aman" },
     { amount_in_base: 300, paid_by: "riya" },
@@ -91,4 +93,34 @@ test("Greedy settlement minimizes multi-person uneven balances", () => {
     toName: "Aman",
     amount: 500,
   });
+});
+
+test("Security: escapeCsv neutralizes spreadsheet formula injection", () => {
+  assert.equal(escapeCsv("=CMD('calc')"), "'=CMD('calc')");
+  assert.equal(escapeCsv("+SUM(A1:A2)"), "'+SUM(A1:A2)");
+  assert.equal(escapeCsv("@evil"), "'@evil");
+  assert.equal(escapeCsv("Normal, title"), '"Normal, title"');
+});
+
+test("Security: sanitizeSummaryInput clamps strings and rejects negative/NaN numbers", () => {
+  const clean = sanitizeSummaryInput({
+    tripName: "A\n".repeat(100),
+    days: -5,
+    totalSpend: "not-a-number",
+    categoryTotals: [{ category: "Food", amount: -10, pct: 250 }],
+  });
+  assert.equal(clean.tripName.length <= 80, true);
+  assert.equal(clean.days, 1);
+  assert.equal(clean.totalSpend, 0);
+  assert.equal(clean.categoryTotals[0].amount, 0);
+  assert.equal(clean.categoryTotals[0].pct, 100);
+});
+
+test("Demo Integrity: Rajasthan bundle net balances sum to zero and settle cleanly", () => {
+  const demo = createInitialDemoBundle();
+  const balances = computeNetBalances(demo.expenses, demo.splits);
+  const netSum = Object.values(balances).reduce((a, b) => a + b, 0);
+  assert.equal(Math.round(netSum * 100) / 100, 0);
+  const txns = minimizeTransactions(balances, demo.members);
+  assert.equal(txns.length > 0 && txns.length < demo.members.length, true);
 });

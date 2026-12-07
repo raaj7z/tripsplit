@@ -15,6 +15,7 @@ import {
   UserMinus,
   RotateCcw,
   Trash2,
+  Pencil,
   Eye,
   ChevronDown,
   ChevronUp,
@@ -30,6 +31,7 @@ import {
   deleteStop,
   reorderStop,
   createExpense,
+  updateExpense,
   deleteExpense,
   updateTripStatus,
   resetDemoBundle,
@@ -74,6 +76,7 @@ export function TripWorkspace({
 
   const [activeTab, setActiveTab] = useState<TabKey>("overview");
   const [expenseSheetOpen, setExpenseSheetOpen] = useState(false);
+  const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
   const [expandedExpenseId, setExpandedExpenseId] = useState<string | null>(null);
   const [receiptModalUrl, setReceiptModalUrl] = useState<string | null>(null);
   const [newMemberName, setNewMemberName] = useState("");
@@ -125,7 +128,7 @@ export function TripWorkspace({
 
   useTripRealtime(tripId);
   const onlineUsers = usePresence(tripId, currentUser);
-  const { events, broadcastEvent } = useActivityFeed(
+  const { events, setEvents, broadcastEvent } = useActivityFeed(
     tripId,
     bundle?.activity ?? []
   );
@@ -197,6 +200,7 @@ export function TripWorkspace({
   }
 
   const { trip, members, stops, expenses, splits } = bundle;
+  const effectiveReadOnly = readOnly || trip.status === "closed";
   const memberById = Object.fromEntries(members.map((m) => [m.id, m]));
   const joinUrl =
     typeof window !== "undefined"
@@ -326,7 +330,9 @@ export function TripWorkspace({
           <button
             type="button"
             onClick={() => {
-              resetDemoBundle();
+              const fresh = resetDemoBundle();
+              setEvents(fresh.activity);
+              switchTab("overview");
               invalidate();
               toast("Demo trip reset to initial state", "info");
             }}
@@ -567,7 +573,7 @@ export function TripWorkspace({
           </Suspense>
           <RouteTimeline
             stops={stops}
-            readOnly={readOnly}
+            readOnly={effectiveReadOnly}
             onAddOrInsert={handleAddOrInsertStop}
             onUpdateStop={handleUpdateStop}
             onDeleteStop={handleDeleteStop}
@@ -588,8 +594,13 @@ export function TripWorkspace({
                 Tap an expense to inspect per-member splits
               </p>
             </div>
-            {!readOnly && (
-              <Button onClick={() => setExpenseSheetOpen(true)}>
+            {!effectiveReadOnly && (
+              <Button
+                onClick={() => {
+                  setEditingExpense(null);
+                  setExpenseSheetOpen(true);
+                }}
+              >
                 <Plus className="h-4 w-4" />
                 Add Expense
               </Button>
@@ -605,11 +616,14 @@ export function TripWorkspace({
               <p className="mt-1 text-xs text-muted">
                 Add hotel stays, meals, or transport to track live group balances.
               </p>
-              {!readOnly && (
+              {!effectiveReadOnly && (
                 <Button
                   size="sm"
                   className="mt-4"
-                  onClick={() => setExpenseSheetOpen(true)}
+                  onClick={() => {
+                    setEditingExpense(null);
+                    setExpenseSheetOpen(true);
+                  }}
                 >
                   <Plus className="h-4 w-4" />
                   Add First Expense
@@ -689,19 +703,32 @@ export function TripWorkspace({
                                   <ImageIcon className="h-3.5 w-3.5" />
                                 </button>
                               )}
-                              {!readOnly && (
-                                <button
-                                  type="button"
-                                  onClick={async () => {
-                                    await deleteExpense(tripId, exp.id);
-                                    toast("Expense removed", "info");
-                                    invalidate();
-                                  }}
-                                  className="rounded-lg p-1.5 text-muted hover:bg-red-50 hover:text-negative"
-                                  title="Delete expense"
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </button>
+                              {!effectiveReadOnly && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setEditingExpense(exp);
+                                      setExpenseSheetOpen(true);
+                                    }}
+                                    className="rounded-lg p-1.5 text-muted hover:bg-slate-100 hover:text-ink"
+                                    title="Edit expense"
+                                  >
+                                    <Pencil className="h-3.5 w-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      await deleteExpense(tripId, exp.id);
+                                      toast("Expense removed", "info");
+                                      invalidate();
+                                    }}
+                                    className="rounded-lg p-1.5 text-muted hover:bg-red-50 hover:text-negative"
+                                    title="Delete expense"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                </>
                               )}
                               <button
                                 type="button"
@@ -772,10 +799,13 @@ export function TripWorkspace({
       )}
 
       {/* Floating Action Button (+) */}
-      {!readOnly && (
+      {!effectiveReadOnly && (
         <button
           type="button"
-          onClick={() => setExpenseSheetOpen(true)}
+          onClick={() => {
+            setEditingExpense(null);
+            setExpenseSheetOpen(true);
+          }}
           aria-label="Add expense"
           className="no-print fixed bottom-20 right-5 z-40 flex h-14 w-14 items-center justify-center rounded-full bg-accent text-white shadow-xl transition hover:scale-105 hover:bg-orange-600 md:bottom-8 md:right-8"
         >
@@ -805,14 +835,35 @@ export function TripWorkspace({
       </nav>
 
       {/* Expense Entry Sheet */}
-      {!readOnly && (
+      {!effectiveReadOnly && (
         <ExpenseSheet
           open={expenseSheetOpen}
-          onOpenChange={setExpenseSheetOpen}
+          onOpenChange={(open) => {
+            setExpenseSheetOpen(open);
+            if (!open) setEditingExpense(null);
+          }}
           members={members}
           baseCurrency={trip.currency}
           defaultDate={trip.end_date}
+          editingExpense={editingExpense}
+          editingSplits={
+            editingExpense
+              ? splits.filter((s) => s.expense_id === editingExpense.id)
+              : []
+          }
           onSubmitExpense={async (payload) => {
+            if (editingExpense) {
+              await updateExpense(tripId, editingExpense.id, payload);
+              await broadcastEvent(
+                memberById[payload.paid_by]?.display_name ?? actorName,
+                "expense_edited",
+                { title: payload.title }
+              );
+              toast("Expense updated & balances recalculated!", "success");
+              setEditingExpense(null);
+              invalidate();
+              return;
+            }
             const res = await createExpense(tripId, payload);
             if (res.queuedOffline) {
               toast("Saved offline — will sync automatically when back online", "info");

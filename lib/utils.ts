@@ -126,9 +126,12 @@ export function getInitials(name: string): string {
 
 export function formatShortDate(dateStr: string): string {
   try {
-    return new Date(dateStr).toLocaleDateString("en-IN", {
+    const isDateOnly = /^\d{4}-\d{2}-\d{2}$/.test(dateStr);
+    const d = isDateOnly ? new Date(`${dateStr}T12:00:00Z`) : new Date(dateStr);
+    return d.toLocaleDateString("en-IN", {
       day: "numeric",
       month: "short",
+      timeZone: "UTC",
     });
   } catch {
     return dateStr;

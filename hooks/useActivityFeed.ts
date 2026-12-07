@@ -69,5 +69,5 @@ export function useActivityFeed(
     [tripId]
   );
 
-  return { events, broadcastEvent };
+  return { events, setEvents, broadcastEvent };
 }

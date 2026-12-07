@@ -1,5 +1,5 @@
 import type { TripBundle } from "@/types";
-import { computeEqualSplits } from "./splitting";
+import { computeEqualSplits } from "./splitting.ts";
 
 export const DEMO_TRIP_ID = "demo-rajasthan";
 

@@ -97,35 +97,19 @@ export default function JoinPage() {
 
     setJoining(true);
     try {
-      const { data: existing } = await supabase
-        .from("trip_members")
-        .select("id")
-        .eq("trip_id", preview.id)
-        .eq("user_id", user.id)
-        .maybeSingle();
-
-      if (!existing) {
-        const nameToUse =
-          displayName.trim() || user.email?.split("@")[0] || "Traveler";
-        const { error } = await supabase.from("trip_members").insert({
-          trip_id: preview.id,
-          user_id: user.id,
-          display_name: nameToUse,
-          role: "member",
-          joined_at: new Date().toISOString(),
-        });
-        if (error) throw new Error(error.message);
-
-        await supabase.from("activity_feed").insert({
-          trip_id: preview.id,
-          actor_name: nameToUse,
-          event_type: "member_joined",
-          payload: { note: "Joined via invite link" },
-        });
-      }
+      const nameToUse =
+        displayName.trim() || user.email?.split("@")[0] || "Traveler";
+      const { data: joinedTripId, error } = await supabase.rpc(
+        "join_trip_by_code",
+        {
+          p_code: code,
+          p_display_name: nameToUse,
+        }
+      );
+      if (error) throw new Error(error.message);
 
       toast(`Joined ${preview.name}!`, "success");
-      navigate(`/trips/${preview.id}`);
+      navigate(`/trips/${(joinedTripId as string) || preview.id}`);
     } catch (err) {
       toast(err instanceof Error ? err.message : "Could not join trip", "error");
     } finally {
