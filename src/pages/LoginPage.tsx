@@ -55,10 +55,11 @@ export default function LoginPage() {
       return;
     }
     setGoogleLoading(true);
+    sessionStorage.setItem("tripsplit_oauth_next", nextPath);
     const { error } = await supabase.auth.signInWithOAuth({
       provider: "google",
       options: {
-        redirectTo: `${window.location.origin}${nextPath}`,
+        redirectTo: `${window.location.origin}/auth/callback`,
       },
     });
     if (error) {

@@ -13,6 +13,7 @@ import ReadOnlyViewPage from "./pages/ReadOnlyViewPage";
 import JoinPage from "./pages/JoinPage";
 import GhostOpPage from "./pages/GhostOpPage";
 import ProfilePage from "./pages/ProfilePage";
+import AuthCallbackPage from "./pages/AuthCallbackPage";
 import NotFoundPage from "./pages/NotFoundPage";
 
 function RequireAuth({
@@ -54,6 +55,7 @@ export default function App() {
         <Route path="/" element={<HomePage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
+        <Route path="/auth/callback" element={<AuthCallbackPage />} />
         <Route path="/demo" element={<DemoPage />} />
         <Route path="/join" element={<JoinPage />} />
         <Route path="/join/:code" element={<JoinPage />} />

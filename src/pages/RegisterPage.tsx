@@ -57,10 +57,11 @@ export default function RegisterPage() {
       return;
     }
     setGoogleLoading(true);
+    sessionStorage.setItem("tripsplit_oauth_next", nextPath);
     const { error } = await supabase.auth.signInWithOAuth({
       provider: "google",
       options: {
-        redirectTo: `${window.location.origin}${nextPath}`,
+        redirectTo: `${window.location.origin}/auth/callback`,
       },
     });
     if (error) {
@@ -84,7 +85,10 @@ export default function RegisterPage() {
     const { data, error } = await supabase.auth.signUp({
       email: normalizedEmail,
       password,
-      options: { data: { display_name: displayName.trim() } },
+      options: {
+        emailRedirectTo: `${window.location.origin}/auth/callback`,
+        data: { display_name: displayName.trim() },
+      },
     });
 
     if (error) {
