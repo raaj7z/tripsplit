@@ -1,6 +1,5 @@
-import { useEffect, useState } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
-import { createClient } from "@/lib/supabase/client";
+import { useAuth } from "@/components/providers";
 import { ErrorBoundary } from "@/components/shared/ErrorBoundary";
 import HomePage from "./pages/HomePage";
 import LoginPage from "./pages/LoginPage";
@@ -22,57 +21,19 @@ function RequireAuth({
   children: React.ReactNode;
   allowGhostOp?: boolean;
 }) {
-  const supabase = createClient();
+  const { user, ghostOpAuthed, loading } = useAuth();
   const location = useLocation();
-  const [checking, setChecking] = useState(true);
-  const [authed, setAuthed] = useState(false);
 
-  useEffect(() => {
-    let active = true;
-    async function check() {
-      if (supabase) {
-        const { data } = await supabase.auth.getSession();
-        if (active && data.session) {
-          setAuthed(true);
-          setChecking(false);
-          return;
-        }
-      }
-      if (allowGhostOp) {
-        const ghostToken = sessionStorage.getItem("tripsplit_ghostop_session");
-        if (ghostToken) {
-          const res = await fetch("/api/ghostop-auth", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ action: "verify", sessionToken: ghostToken }),
-          });
-          if (active && res.ok) {
-            setAuthed(true);
-            setChecking(false);
-            return;
-          }
-        }
-      }
-      if (active) {
-        setAuthed(false);
-        setChecking(false);
-      }
-    }
-    check();
-    return () => {
-      active = false;
-    };
-  }, [supabase, allowGhostOp]);
-
-  if (checking) {
+  if (loading) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-surface text-sm text-muted">
-        Verifying session...
+        Loading your workspace...
       </div>
     );
   }
 
-  if (!authed) {
+  const isAllowed = Boolean(user) || (allowGhostOp && ghostOpAuthed);
+  if (!isAllowed) {
     return (
       <Navigate
         to="/login"
@@ -97,36 +58,20 @@ export default function App() {
         <Route path="/join/:code" element={<JoinPage />} />
         <Route path="/trips/:tripId/view" element={<ReadOnlyViewPage />} />
         <Route path="/ghostop" element={<GhostOpPage />} />
+
+        {/* Single persistent authenticated layout — never re-mounts auth between pages */}
         <Route
-          path="/dashboard"
           element={
             <RequireAuth allowGhostOp>
-              <AppShellLayout>
-                <DashboardPage />
-              </AppShellLayout>
+              <AppShellLayout />
             </RequireAuth>
           }
-        />
-        <Route
-          path="/new-trip"
-          element={
-            <RequireAuth allowGhostOp>
-              <AppShellLayout>
-                <NewTripPage />
-              </AppShellLayout>
-            </RequireAuth>
-          }
-        />
-        <Route
-          path="/trips/:tripId"
-          element={
-            <RequireAuth allowGhostOp>
-              <AppShellLayout>
-                <TripDetailPage />
-              </AppShellLayout>
-            </RequireAuth>
-          }
-        />
+        >
+          <Route path="/dashboard" element={<DashboardPage />} />
+          <Route path="/new-trip" element={<NewTripPage />} />
+          <Route path="/trips/:tripId" element={<TripDetailPage />} />
+        </Route>
+
         <Route path="*" element={<NotFoundPage />} />
       </Routes>
     </ErrorBoundary>

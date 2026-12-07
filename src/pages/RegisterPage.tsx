@@ -1,10 +1,10 @@
 import { useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
-import { User, Mail, Lock, ArrowRight } from "lucide-react";
+import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
+import { User, Mail, Lock, ArrowRight, ArrowLeft } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Card, Input } from "@/components/ui/primitives";
-import { useToast } from "@/components/providers";
+import { useAuth, useToast } from "@/components/providers";
 
 export default function RegisterPage() {
   const navigate = useNavigate();
@@ -12,6 +12,7 @@ export default function RegisterPage() {
   const nextPath =
     ((location.state as { from?: string } | null)?.from) || "/dashboard";
   const { toast } = useToast();
+  const { user, loading: authLoading, refreshAuth } = useAuth();
   const supabase = createClient();
 
   const [displayName, setDisplayName] = useState("");
@@ -19,11 +20,14 @@ export default function RegisterPage() {
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
 
+  if (!authLoading && user) {
+    return <Navigate to={nextPath} replace />;
+  }
+
   async function handleRegister(e: React.FormEvent) {
     e.preventDefault();
     if (!supabase) {
-      toast("Supabase not configured — redirecting to Demo Trip.", "info");
-      navigate("/demo");
+      toast("Supabase is not configured in this environment.", "error");
       return;
     }
     setLoading(true);
@@ -32,15 +36,18 @@ export default function RegisterPage() {
       password,
       options: { data: { display_name: displayName.trim() } },
     });
-    setLoading(false);
     if (error) {
+      setLoading(false);
       toast(error.message, "error");
       return;
     }
     if (data.session) {
+      await refreshAuth();
+      setLoading(false);
       toast("Account created!", "success");
-      navigate(nextPath);
+      navigate(nextPath, { replace: true });
     } else {
+      setLoading(false);
       toast("Check your email to confirm your account, then sign in.", "success");
       navigate("/login", { state: { from: nextPath } });
     }
@@ -49,6 +56,16 @@ export default function RegisterPage() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-surface px-4 py-12">
       <div className="w-full max-w-md space-y-5">
+        <div>
+          <Link
+            to="/"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted hover:text-ink"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Back to Home
+          </Link>
+        </div>
+
         <div className="text-center">
           <Link to="/" className="inline-flex items-center gap-2">
             <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand font-black text-white">

@@ -1,24 +1,29 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { ShieldCheck, KeyRound, Lock, ArrowRight } from "lucide-react";
+import { ShieldCheck, KeyRound, Lock, ArrowRight, ArrowLeft } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Card, Input, Textarea } from "@/components/ui/primitives";
-import { useToast } from "@/components/providers";
+import { useAuth, useToast } from "@/components/providers";
+
+function extractToken(raw: string): string {
+  const match = raw.match(/Encrypted Token:\s*([^\s]+)/i);
+  if (match?.[1]) return match[1].trim();
+  return raw.trim();
+}
 
 export default function JoinPage() {
   const { code: routeCode = "" } = useParams<{ code: string }>();
   const navigate = useNavigate();
   const { toast } = useToast();
+  const { user } = useAuth();
   const supabase = createClient();
 
   const [encryptedToken, setEncryptedToken] = useState(routeCode);
   const [secretCode, setSecretCode] = useState("");
   const [displayName, setDisplayName] = useState("");
-  const [isAuthed, setIsAuthed] = useState(false);
   const [joining, setJoining] = useState(false);
 
-  // Strip code from URL immediately if navigated via /join/:code
   useEffect(() => {
     if (routeCode) {
       navigate("/join", { replace: true });
@@ -26,22 +31,18 @@ export default function JoinPage() {
   }, [routeCode, navigate]);
 
   useEffect(() => {
-    if (!supabase) return;
-    supabase.auth.getUser().then(({ data }) => {
-      if (data.user) {
-        setIsAuthed(true);
-        setDisplayName(
-          (data.user.user_metadata?.display_name as string | undefined) ||
-            data.user.email?.split("@")[0] ||
-            ""
-        );
-      }
-    });
-  }, [supabase]);
+    if (user && !displayName) {
+      setDisplayName(
+        (user.user_metadata?.display_name as string | undefined) ||
+          user.email?.split("@")[0] ||
+          ""
+      );
+    }
+  }, [user, displayName]);
 
   async function handleJoin(e: React.FormEvent) {
     e.preventDefault();
-    const tokenInput = encryptedToken.trim();
+    const tokenInput = extractToken(encryptedToken);
     const secretInput = secretCode.trim();
 
     if (!tokenInput || !secretInput) {
@@ -51,7 +52,6 @@ export default function JoinPage() {
 
     setJoining(true);
     try {
-      // Step 1: Decrypt/verify AES-256-GCM invite token server-side
       let resolvedCode = "";
       if (tokenInput.includes(".")) {
         const res = await fetch("/api/invite-token", {
@@ -86,17 +86,12 @@ export default function JoinPage() {
         );
       }
 
-      // Step 2: Enforce signed-in session before RPC join
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
       if (!user) {
         toast("Please sign in first to complete your encrypted join", "info");
         navigate("/login", { state: { from: "/join" } });
         return;
       }
 
-      // Step 3: Verify join code + secret passcode hash inside Postgres RPC (rate-limited)
       const nameToUse =
         displayName.trim() || user.email?.split("@")[0] || "Traveler";
       const { data: joinedTripId, error } = await supabase.rpc(
@@ -128,6 +123,16 @@ export default function JoinPage() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-surface px-4 py-12">
       <div className="w-full max-w-md space-y-4">
+        <div>
+          <Link
+            to={user ? "/dashboard" : "/"}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted hover:text-ink"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            {user ? "Back to My Trips" : "Back to Home"}
+          </Link>
+        </div>
+
         <div className="text-center">
           <Link to="/" className="inline-flex items-center gap-2">
             <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand text-sm font-black text-white">
@@ -148,8 +153,8 @@ export default function JoinPage() {
             Join a Protected Trip
           </h1>
           <p className="mt-1 text-xs text-muted">
-            Paste the AES-GCM encrypted invite token and enter the secret group
-            passcode. Brute-force attempts are locked automatically after 5 failures.
+            Paste the AES-GCM encrypted invite token (or full invite message) and
+            enter the secret passcode from your trip organizer.
           </p>
 
           <form onSubmit={handleJoin} className="mt-4 space-y-3.5">
@@ -161,8 +166,8 @@ export default function JoinPage() {
                 required
                 value={encryptedToken}
                 onChange={(e) => setEncryptedToken(e.target.value)}
-                placeholder="Paste encrypted token from your trip organizer..."
-                className="min-h-[72px] font-mono text-xs"
+                placeholder="Paste encrypted token or full invite text..."
+                className="min-h-[76px] font-mono text-xs"
               />
             </div>
 
@@ -183,7 +188,7 @@ export default function JoinPage() {
               </div>
             </div>
 
-            {isAuthed && (
+            {user && (
               <div>
                 <label className="mb-1 block text-xs font-semibold text-ink">
                   Your Display Name
@@ -208,9 +213,9 @@ export default function JoinPage() {
             </Button>
           </form>
 
-          {!isAuthed && supabase && (
+          {!user && supabase && (
             <div className="mt-4 border-t border-border pt-3 text-center text-xs text-muted">
-              You must sign in to complete joining.{" "}
+              Sign in first to link your account.{" "}
               <Link
                 to="/login"
                 state={{ from: "/join" }}

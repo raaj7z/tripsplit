@@ -1,8 +1,8 @@
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { Plus, Compass, PlaneTakeoff } from "lucide-react";
+import { Plus, PlaneTakeoff, Lock } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import { createInitialDemoBundle } from "@/lib/demo-data";
+import { useAuth } from "@/components/providers";
 import { TripCard } from "@/components/trip/TripCard";
 import { Skeleton } from "@/components/ui/primitives";
 import { Button } from "@/components/ui/button";
@@ -10,16 +10,13 @@ import type { Trip } from "@/types";
 
 export default function DashboardPage() {
   const supabase = createClient();
-  const demoBundle = createInitialDemoBundle();
+  const { user, ghostOpAuthed } = useAuth();
 
   const { data: trips, isLoading } = useQuery({
-    queryKey: ["dashboard-trips"],
+    queryKey: ["dashboard-trips", user?.id ?? "none"],
+    enabled: Boolean(user),
     queryFn: async () => {
-      if (!supabase) return [] as { trip: Trip; memberCount: number }[];
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (!user) return [];
+      if (!supabase || !user) return [] as { trip: Trip; memberCount: number }[];
 
       const { data: memberRows } = await supabase
         .from("trip_members")
@@ -59,14 +56,14 @@ export default function DashboardPage() {
             Your Trips
           </h1>
           <p className="text-sm text-muted">
-            Collaborative itineraries, live balances & one-tap settlements
+            Collaborative itineraries, live balances &amp; smart settlements
           </p>
         </div>
-        <div className="flex items-center gap-2.5">
-          <Link to="/demo">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Link to="/join">
             <Button variant="outline">
-              <Compass className="h-4 w-4 text-accent" />
-              Rajasthan Demo
+              <Lock className="h-4 w-4 text-brand" />
+              Join with Invite
             </Button>
           </Link>
           <Link to="/new-trip">
@@ -78,61 +75,49 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      <div>
-        <p className="mb-2.5 text-xs font-bold uppercase tracking-wider text-muted">
-          Featured Interactive Demo
-        </p>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <TripCard
-            trip={demoBundle.trip}
-            memberCount={demoBundle.members.length}
-            href="/demo"
-          />
+      {ghostOpAuthed && !user && (
+        <div className="rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-xs text-sky-900">
+          Signed in via Admin Console. Sign in with a Supabase user account to view or create persistent database trips.
         </div>
-      </div>
+      )}
 
-      <div>
-        <p className="mb-2.5 text-xs font-bold uppercase tracking-wider text-muted">
-          Your Collaborative Trips
-        </p>
-        {isLoading ? (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            <Skeleton className="h-44" />
-            <Skeleton className="h-44" />
-            <Skeleton className="h-44" />
+      {isLoading ? (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <Skeleton className="h-44" />
+          <Skeleton className="h-44" />
+          <Skeleton className="h-44" />
+        </div>
+      ) : !trips || trips.length === 0 ? (
+        <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-border bg-white p-10 text-center">
+          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-sky-50 text-brand">
+            <PlaneTakeoff className="h-6 w-6" />
           </div>
-        ) : !trips || trips.length === 0 ? (
-          <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-border bg-white p-10 text-center">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-sky-50 text-brand">
-              <PlaneTakeoff className="h-6 w-6" />
-            </div>
-            <h2 className="mt-4 text-base font-bold text-ink">
-              No personal trips yet
-            </h2>
-            <p className="mt-1 max-w-sm text-sm text-muted">
-              Create your first group trip or invite friends with a shareable join
-              code, or explore the Rajasthan Demo above.
-            </p>
-            <div className="mt-5 flex flex-wrap justify-center gap-2.5">
-              <Link to="/new-trip">
-                <Button>
-                  <Plus className="h-4 w-4" />
-                  Create First Trip
-                </Button>
-              </Link>
-              <Link to="/demo">
-                <Button variant="outline">Try Live Demo</Button>
-              </Link>
-            </div>
+          <h2 className="mt-4 text-base font-bold text-ink">
+            No trips in your account yet
+          </h2>
+          <p className="mt-1 max-w-sm text-sm text-muted">
+            Create your first group trip or join an existing trip using an
+            encrypted invite token and secret passcode.
+          </p>
+          <div className="mt-5 flex flex-wrap justify-center gap-2.5">
+            <Link to="/new-trip">
+              <Button>
+                <Plus className="h-4 w-4" />
+                Create First Trip
+              </Button>
+            </Link>
+            <Link to="/join">
+              <Button variant="outline">Join Existing Trip</Button>
+            </Link>
           </div>
-        ) : (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {trips.map(({ trip, memberCount }) => (
-              <TripCard key={trip.id} trip={trip} memberCount={memberCount} />
-            ))}
-          </div>
-        )}
-      </div>
+        </div>
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {trips.map(({ trip, memberCount }) => (
+            <TripCard key={trip.id} trip={trip} memberCount={memberCount} />
+          ))}
+        </div>
+      )}
     </div>
   );
 }

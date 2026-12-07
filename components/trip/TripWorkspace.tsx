@@ -23,8 +23,11 @@ import {
   X,
   Search,
   ArrowRight,
+  ArrowLeft,
   MessageSquareText,
   Shield,
+  KeyRound,
+  Lock,
 } from "lucide-react";
 import {
   fetchTripBundle,
@@ -42,7 +45,7 @@ import {
   resetDemoBundle,
   isDemoTripId,
 } from "@/lib/trip-service";
-import { computeNetBalances } from "@/lib/settlement";
+import { computeNetBalances, minimizeTransactions } from "@/lib/settlement";
 import { formatMoney } from "@/lib/currency";
 import { EXPENSE_CATEGORIES, TRAVEL_MODES, formatShortDate } from "@/lib/utils";
 import { useOffline } from "@/hooks/useOffline";
@@ -52,7 +55,8 @@ import { useTripRealtime } from "@/hooks/useTripRealtime";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Card, Input, Skeleton } from "@/components/ui/primitives";
-import { useToast } from "@/components/providers";
+import { Sheet, SheetContent } from "@/components/ui/sheet";
+import { useAuth, useToast } from "@/components/providers";
 import { OfflineBanner } from "@/components/shared/OfflineBanner";
 import { ShareButton } from "@/components/shared/ShareButton";
 import { ActivityFeed } from "@/components/shared/ActivityFeed";
@@ -78,10 +82,17 @@ export function TripWorkspace({
 }) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
+  const { user } = useAuth();
   const supabase = createClient();
 
   const [activeTab, setActiveTab] = useState<TabKey>("overview");
   const [expenseSheetOpen, setExpenseSheetOpen] = useState(false);
+  const [inviteSheetOpen, setInviteSheetOpen] = useState(false);
+  const [encryptedToken, setEncryptedToken] = useState("");
+  const [issuingInvite, setIssuingInvite] = useState(false);
+  const [inviteError, setInviteError] = useState<string | null>(null);
+  const [newPasscode, setNewPasscode] = useState("");
+  const [savingPasscode, setSavingPasscode] = useState(false);
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
   const [expandedExpenseId, setExpandedExpenseId] = useState<string | null>(null);
   const [receiptModalUrl, setReceiptModalUrl] = useState<string | null>(null);
@@ -94,27 +105,20 @@ export function TripWorkspace({
     new Date().toISOString().slice(0, 10)
   );
   const [addingMember, setAddingMember] = useState(false);
-  const [currentUser, setCurrentUser] = useState<{ id: string; name: string } | null>(
-    null
-  );
+
+  const currentUser = useMemo(() => {
+    if (!user) return null;
+    const name =
+      (user.user_metadata?.display_name as string | undefined) ||
+      user.email?.split("@")[0] ||
+      "Traveler";
+    return { id: user.id, name };
+  }, [user]);
 
   // Keep active tab purely in React state so nothing leaks into the browser URL bar
   function switchTab(tab: TabKey) {
     setActiveTab(tab);
   }
-
-  useEffect(() => {
-    if (!supabase) return;
-    supabase.auth.getUser().then(({ data }) => {
-      if (data.user) {
-        const name =
-          (data.user.user_metadata?.display_name as string | undefined) ||
-          data.user.email?.split("@")[0] ||
-          "Traveler";
-        setCurrentUser({ id: data.user.id, name });
-      }
-    });
-  }, [supabase]);
 
   const { data: aiSettings } = useQuery({
     queryKey: ["public-ai-settings"],
@@ -180,6 +184,11 @@ export function TripWorkspace({
     if (!bundle) return {};
     return computeNetBalances(bundle.expenses, bundle.splits);
   }, [bundle]);
+
+  const liveTransactions = useMemo(() => {
+    if (!bundle) return [];
+    return minimizeTransactions(netBalances, bundle.members);
+  }, [bundle, netBalances]);
 
   const totalSpend = useMemo(() => {
     if (!bundle) return 0;
@@ -253,7 +262,10 @@ export function TripWorkspace({
       ? `${window.location.origin}/trips/${trip.id}/view`
       : `/trips/${trip.id}/view`;
 
-  async function copyEncryptedInvite() {
+  async function openInviteSheet() {
+    setInviteSheetOpen(true);
+    setInviteError(null);
+    setIssuingInvite(true);
     try {
       const res = await fetch("/api/invite-token", {
         method: "POST",
@@ -264,14 +276,50 @@ export function TripWorkspace({
           expiresInHours: 168,
         }),
       });
-      const data = (await res.json()) as { encryptedToken?: string };
-      const tokenText = data.encryptedToken || trip.join_code;
-      await navigator.clipboard.writeText(
-        `Join Trip: ${joinUrl}\nEncrypted Token: ${tokenText}`
-      );
-      toast("Copied encrypted invite token (nothing exposed in URL)", "success");
+      const data = (await res.json()) as { encryptedToken?: string; error?: string };
+      if (!res.ok || !data.encryptedToken) {
+        setInviteError(
+          data.error ||
+            "Encrypted token unavailable (check INVITE_TOKEN_SECRET in Vercel env vars)."
+        );
+        setEncryptedToken(trip.join_code);
+      } else {
+        setEncryptedToken(data.encryptedToken);
+      }
     } catch {
-      toast("Failed to copy encrypted invite", "error");
+      setInviteError("Could not reach invite server; showing fallback code.");
+      setEncryptedToken(trip.join_code);
+    } finally {
+      setIssuingInvite(false);
+    }
+  }
+
+  async function handleRotatePasscode(e: React.FormEvent) {
+    e.preventDefault();
+    if (newPasscode.trim().length < 4) {
+      toast("Secret passcode must be at least 4 characters", "error");
+      return;
+    }
+    if (!supabase || isDemoTripId(tripId)) {
+      toast("Passcode rotation is saved on live Supabase trips", "info");
+      return;
+    }
+    setSavingPasscode(true);
+    try {
+      const { error } = await supabase.rpc("set_trip_invite_secret", {
+        p_trip_id: tripId,
+        p_secret: newPasscode.trim(),
+      });
+      if (error) throw new Error(error.message);
+      toast("Secret join passcode updated!", "success");
+      setNewPasscode("");
+    } catch (err) {
+      toast(
+        err instanceof Error ? err.message : "Could not update secret passcode",
+        "error"
+      );
+    } finally {
+      setSavingPasscode(false);
     }
   }
 
@@ -411,6 +459,17 @@ export function TripWorkspace({
       <div className="overflow-hidden rounded-2xl border border-border bg-white shadow-sm">
         <div className="h-1.5 w-full bg-gradient-to-r from-brand via-sky-400 to-accent" />
         <div className="p-5">
+        {!isDemoTripId(tripId) && !readOnly && (
+          <div className="no-print mb-2">
+            <Link
+              to="/dashboard"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-muted hover:text-brand"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              Back to My Trips
+            </Link>
+          </div>
+        )}
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <div className="flex flex-wrap items-center gap-2">
@@ -444,16 +503,10 @@ export function TripWorkspace({
             <MemberAvatarStack members={members} onlineUsers={onlineUsers} />
             {!readOnly && (
               <>
-                <Button variant="outline" size="sm" onClick={copyEncryptedInvite}>
-                  <Copy className="h-3.5 w-3.5" />
-                  Encrypted Invite
+                <Button variant="outline" size="sm" onClick={openInviteSheet}>
+                  <Lock className="h-3.5 w-3.5 text-brand" />
+                  Share Encrypted Invite
                 </Button>
-                <ShareButton
-                  title={`Join ${trip.name} on TripSplit`}
-                  text={`Sign in on TripSplit and enter the encrypted invite token + secret passcode at:`}
-                  url={joinUrl}
-                  label="Share Join"
-                />
                 <Link to={`/trips/${trip.id}/view`}>
                   <Button variant="ghost" size="sm" title={viewUrl}>
                     <Eye className="h-3.5 w-3.5" />
@@ -586,12 +639,17 @@ export function TripWorkspace({
           </div>
 
           {/* Live Balances */}
-          <div>
-            <div className="mb-2.5 flex items-center justify-between">
-              <h2 className="text-base font-bold text-ink">Live Balances</h2>
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-bold text-ink">Live Balances</h2>
+                <p className="text-xs text-muted">
+                  Green = gets money back · Red = needs to pay
+                </p>
+              </div>
               {!readOnly && trip.status === "active" && (
                 <Button variant="accent" size="sm" onClick={handleCloseTrip}>
-                  Close Trip & Settle
+                  Close Trip &amp; Settle
                 </Button>
               )}
             </div>
@@ -602,9 +660,33 @@ export function TripWorkspace({
                   member={m}
                   netBalance={netBalances[m.id] ?? 0}
                   currency={trip.currency}
+                  transactions={liveTransactions}
                 />
               ))}
             </div>
+
+            {liveTransactions.length > 0 && (
+              <div className="rounded-xl border border-border bg-white p-4">
+                <p className="mb-2.5 text-xs font-bold uppercase tracking-wider text-muted">
+                  Who Owes Whom Right Now ({liveTransactions.length} transfer{liveTransactions.length > 1 ? "s" : ""})
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {liveTransactions.map((t, idx) => (
+                    <div
+                      key={`${t.fromId}-${t.toId}-${idx}`}
+                      className="inline-flex items-center gap-2 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-semibold text-ink"
+                    >
+                      <span className="text-negative">{t.fromName}</span>
+                      <ArrowRight className="h-3.5 w-3.5 text-muted" />
+                      <span className="text-positive">{t.toName}</span>
+                      <span className="font-mono font-black tabular-nums text-ink">
+                        {formatMoney(t.amount, trip.currency)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Activity Feed + Member Management */}
@@ -1147,6 +1229,101 @@ export function TripWorkspace({
             }
           }}
         />
+      )}
+
+      {/* Encrypted Invite & Secret Passcode Sheet */}
+      {!readOnly && (
+        <Sheet open={inviteSheetOpen} onOpenChange={setInviteSheetOpen}>
+          <SheetContent
+            title="Share Encrypted Trip Invite"
+            description="Friends need both the encrypted token and your secret join passcode at /join."
+          >
+            <div className="space-y-4">
+              {inviteError && (
+                <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                  {inviteError}
+                </div>
+              )}
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-ink">
+                  Join Page Link (No codes exposed in URL)
+                </label>
+                <div className="flex gap-2">
+                  <Input readOnly value={joinUrl} className="font-mono text-xs" />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={async () => {
+                      await navigator.clipboard.writeText(joinUrl);
+                      toast("Copied join link", "success");
+                    }}
+                  >
+                    <Copy className="h-3.5 w-3.5" />
+                  </Button>
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-ink">
+                  AES-256-GCM Encrypted Invite Token (7-day expiry)
+                </label>
+                <div className="rounded-lg border border-border bg-surface p-3 font-mono text-xs break-all text-ink">
+                  {issuingInvite ? "Generating encrypted token..." : encryptedToken}
+                </div>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={issuingInvite || !encryptedToken}
+                    onClick={async () => {
+                      await navigator.clipboard.writeText(
+                        `Join Trip: ${joinUrl}\nEncrypted Token: ${encryptedToken}`
+                      );
+                      toast("Copied full invite message!", "success");
+                    }}
+                  >
+                    <Copy className="h-3.5 w-3.5" />
+                    Copy Invite + Token
+                  </Button>
+                  <ShareButton
+                    title={`Join ${trip.name} on TripSplit`}
+                    text={`Join Trip: ${joinUrl}\nEncrypted Token: ${encryptedToken}`}
+                    url={joinUrl}
+                    label="Share"
+                  />
+                </div>
+              </div>
+
+              <form
+                onSubmit={handleRotatePasscode}
+                className="space-y-2.5 border-t border-border pt-4"
+              >
+                <div className="flex items-center gap-1.5 text-xs font-bold text-ink">
+                  <KeyRound className="h-3.5 w-3.5 text-accent" />
+                  Set or Update Secret Join Passcode
+                </div>
+                <p className="text-[11px] text-muted">
+                  Share this secret passcode separately (e.g. WhatsApp/call) so leaked links cannot be used to join.
+                </p>
+                <div className="flex gap-2">
+                  <Input
+                    type="password"
+                    minLength={4}
+                    required
+                    value={newPasscode}
+                    onChange={(e) => setNewPasscode(e.target.value)}
+                    placeholder="New secret passcode (min 4 chars)"
+                  />
+                  <Button type="submit" size="sm" disabled={savingPasscode}>
+                    {savingPasscode ? "Saving..." : "Update"}
+                  </Button>
+                </div>
+              </form>
+            </div>
+          </SheetContent>
+        </Sheet>
       )}
 
       {/* Receipt Preview Modal */}

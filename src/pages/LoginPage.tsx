@@ -1,10 +1,10 @@
 import { useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
-import { Mail, Lock, ArrowRight, Sparkles } from "lucide-react";
+import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
+import { Mail, Lock, ArrowRight, ArrowLeft } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Card, Input } from "@/components/ui/primitives";
-import { useToast } from "@/components/providers";
+import { useAuth, useToast } from "@/components/providers";
 
 export default function LoginPage() {
   const navigate = useNavigate();
@@ -12,6 +12,7 @@ export default function LoginPage() {
   const nextPath =
     ((location.state as { from?: string } | null)?.from) || "/dashboard";
   const { toast } = useToast();
+  const { user, loading: authLoading, refreshAuth } = useAuth();
   const supabase = createClient();
 
   const [email, setEmail] = useState("");
@@ -19,22 +20,27 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [magicSent, setMagicSent] = useState(false);
 
+  if (!authLoading && user) {
+    return <Navigate to={nextPath} replace />;
+  }
+
   async function handlePasswordLogin(e: React.FormEvent) {
     e.preventDefault();
     if (!supabase) {
-      toast("Supabase env vars not set — opening Demo Trip instead.", "info");
-      navigate("/demo");
+      toast("Supabase is not configured in this environment.", "error");
       return;
     }
     setLoading(true);
     const { error } = await supabase.auth.signInWithPassword({ email, password });
-    setLoading(false);
     if (error) {
+      setLoading(false);
       toast(error.message, "error");
       return;
     }
+    await refreshAuth();
+    setLoading(false);
     toast("Welcome back!", "success");
-    navigate(nextPath);
+    navigate(nextPath, { replace: true });
   }
 
   async function handleMagicLink() {
@@ -43,10 +49,9 @@ export default function LoginPage() {
       return;
     }
     setLoading(true);
-    const redirectTo = `${window.location.origin}${nextPath}`;
     const { error } = await supabase.auth.signInWithOtp({
       email,
-      options: { emailRedirectTo: redirectTo },
+      options: { emailRedirectTo: `${window.location.origin}/dashboard` },
     });
     setLoading(false);
     if (error) {
@@ -60,6 +65,16 @@ export default function LoginPage() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-surface px-4 py-12">
       <div className="w-full max-w-md space-y-5">
+        <div>
+          <Link
+            to="/"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted hover:text-ink"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Back to Home
+          </Link>
+        </div>
+
         <div className="text-center">
           <Link to="/" className="inline-flex items-center gap-2">
             <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand font-black text-white">
@@ -70,20 +85,9 @@ export default function LoginPage() {
             </span>
           </Link>
           <p className="mt-2 text-sm text-muted">
-            Sign in to collaborate on trips & live expenses
+            Sign in to manage your trips &amp; group expenses
           </p>
         </div>
-
-        {!supabase && (
-          <div className="rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-900">
-            Supabase environment variables are not configured in this environment.
-            You can test the full app immediately in the{" "}
-            <Link to="/demo" className="font-bold underline">
-              Rajasthan Live Demo
-            </Link>
-            .
-          </div>
-        )}
 
         <Card>
           <form onSubmit={handlePasswordLogin} className="space-y-4">
@@ -154,16 +158,6 @@ export default function LoginPage() {
             </Link>
           </div>
         </Card>
-
-        <div className="text-center">
-          <Link
-            to="/demo"
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-accent hover:underline"
-          >
-            <Sparkles className="h-3.5 w-3.5" />
-            Or explore the prefilled Rajasthan Demo Trip without logging in
-          </Link>
-        </div>
       </div>
     </div>
   );

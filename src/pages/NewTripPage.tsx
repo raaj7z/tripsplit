@@ -1,11 +1,11 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowLeft, Compass, Lock } from "lucide-react";
+import { ArrowLeft, Lock } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { SUPPORTED_CURRENCIES } from "@/lib/currency";
 import { Button } from "@/components/ui/button";
 import { Card, Input } from "@/components/ui/primitives";
-import { useToast } from "@/components/providers";
+import { useAuth, useToast } from "@/components/providers";
 
 async function geocodeQuick(place: string): Promise<{ lat: number; lng: number } | null> {
   try {
@@ -24,10 +24,8 @@ async function geocodeQuick(place: string): Promise<{ lat: number; lng: number }
 export default function NewTripPage() {
   const navigate = useNavigate();
   const { toast } = useToast();
+  const { user, ghostOpAuthed, loading: authLoading } = useAuth();
   const supabase = createClient();
-
-  const [checkingAuth, setCheckingAuth] = useState(true);
-  const [authorized, setAuthorized] = useState(false);
 
   const [name, setName] = useState("");
   const [origin, setOrigin] = useState("");
@@ -39,41 +37,7 @@ export default function NewTripPage() {
   const [secretPasscode, setSecretPasscode] = useState("");
   const [saving, setSaving] = useState(false);
 
-  useEffect(() => {
-    let active = true;
-    async function verify() {
-      if (supabase) {
-        const { data } = await supabase.auth.getUser();
-        if (active && data.user) {
-          setAuthorized(true);
-          setCheckingAuth(false);
-          return;
-        }
-      }
-      // Check signed GhostOp admin fallback session if present
-      const ghostToken = sessionStorage.getItem("tripsplit_ghostop_session");
-      if (ghostToken) {
-        const res = await fetch("/api/ghostop-auth", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "verify", sessionToken: ghostToken }),
-        });
-        if (active && res.ok) {
-          setAuthorized(true);
-          setCheckingAuth(false);
-          return;
-        }
-      }
-      if (active) {
-        setAuthorized(false);
-        setCheckingAuth(false);
-      }
-    }
-    verify();
-    return () => {
-      active = false;
-    };
-  }, [supabase]);
+  const authorized = Boolean(user) || ghostOpAuthed;
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -89,21 +53,13 @@ export default function NewTripPage() {
       toast("Set a secret join passcode of at least 4 characters", "error");
       return;
     }
-    if (!supabase) {
-      toast("Connect Supabase in .env to persist newly created trips.", "info");
+    if (!supabase || !user) {
+      toast("Sign in with a Supabase user account to persist new trips.", "info");
       return;
     }
 
     setSaving(true);
     try {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (!user) {
-        navigate("/login", { state: { from: "/new-trip" } });
-        return;
-      }
-
       const { data: trip, error } = await supabase
         .from("trips")
         .insert({
@@ -172,7 +128,7 @@ export default function NewTripPage() {
     }
   }
 
-  if (checkingAuth) {
+  if (authLoading) {
     return (
       <div className="mx-auto max-w-xl py-12 text-center text-sm text-muted">
         Checking authentication...
@@ -216,14 +172,7 @@ export default function NewTripPage() {
           className="inline-flex items-center gap-1.5 text-sm font-medium text-muted hover:text-ink"
         >
           <ArrowLeft className="h-4 w-4" />
-          Back to Trips
-        </Link>
-        <Link
-          to="/demo"
-          className="inline-flex items-center gap-1 text-xs font-semibold text-accent hover:underline"
-        >
-          <Compass className="h-3.5 w-3.5" />
-          Open Rajasthan Demo
+          Back to My Trips
         </Link>
       </div>
 

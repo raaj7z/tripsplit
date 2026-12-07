@@ -8,14 +8,18 @@ import {
   WifiOff,
   ArrowRight,
   CheckCircle2,
+  LayoutGrid,
 } from "lucide-react";
+import { useAuth } from "@/components/providers";
 
 export default function HomePage() {
+  const { user } = useAuth();
+
   const highlights = [
     {
       icon: Users,
       title: "Real Multi-User Collaboration",
-      desc: "Invite friends via shareable link. Live presence avatars and activity feed via Supabase Realtime.",
+      desc: "Invite friends via encrypted invite token & secret passcode. Live presence indicators and activity feed.",
       color: "text-brand bg-sky-50",
     },
     {
@@ -45,7 +49,7 @@ export default function HomePage() {
     {
       icon: Sparkles,
       title: "Post-Trip Analytics & AI Summary",
-      desc: "Category donut, day-wise spend bar chart, CSV export, print report, and a 3-sentence AI wrap-up.",
+      desc: "Category donut, day-wise spend bar chart, CSV export, print report, and AI chat bill-splitting.",
       color: "text-pink-600 bg-pink-50",
     },
   ];
@@ -63,18 +67,44 @@ export default function HomePage() {
             </span>
           </Link>
           <div className="flex items-center gap-2.5">
-            <Link
-              to="/demo"
-              className="rounded-lg border border-border bg-white px-3.5 py-2 text-xs font-semibold text-ink hover:bg-slate-50 sm:text-sm"
-            >
-              Live Demo
-            </Link>
-            <Link
-              to="/login"
-              className="rounded-lg bg-brand px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-sky-600 sm:text-sm"
-            >
-              Sign In
-            </Link>
+            {user ? (
+              <>
+                <Link
+                  to="/dashboard"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-sky-600 sm:text-sm"
+                >
+                  <LayoutGrid className="h-4 w-4" />
+                  My Trips
+                </Link>
+                <Link
+                  to="/new-trip"
+                  className="rounded-lg border border-border bg-white px-3.5 py-2 text-xs font-semibold text-ink hover:bg-slate-50 sm:text-sm"
+                >
+                  New Trip
+                </Link>
+              </>
+            ) : (
+              <>
+                <Link
+                  to="/demo"
+                  className="rounded-lg border border-border bg-white px-3.5 py-2 text-xs font-semibold text-ink hover:bg-slate-50 sm:text-sm"
+                >
+                  Live Demo
+                </Link>
+                <Link
+                  to="/join"
+                  className="rounded-lg border border-border bg-white px-3.5 py-2 text-xs font-semibold text-ink hover:bg-slate-50 sm:text-sm"
+                >
+                  Join Trip
+                </Link>
+                <Link
+                  to="/login"
+                  className="rounded-lg bg-brand px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-sky-600 sm:text-sm"
+                >
+                  Sign In
+                </Link>
+              </>
+            )}
           </div>
         </div>
       </header>
@@ -98,19 +128,39 @@ export default function HomePage() {
               debt settlement.
             </p>
             <div className="mt-7 flex flex-wrap items-center gap-3">
-              <Link
-                to="/demo"
-                className="inline-flex items-center gap-2 rounded-xl bg-accent px-5 py-3 text-sm font-bold text-white shadow-md transition hover:bg-orange-600"
-              >
-                Open Rajasthan Demo Trip (No Login)
-                <ArrowRight className="h-4 w-4" />
-              </Link>
-              <Link
-                to="/dashboard"
-                className="inline-flex items-center gap-2 rounded-xl border border-border bg-white px-5 py-3 text-sm font-semibold text-ink transition hover:bg-slate-50"
-              >
-                Go to Dashboard
-              </Link>
+              {user ? (
+                <>
+                  <Link
+                    to="/dashboard"
+                    className="inline-flex items-center gap-2 rounded-xl bg-brand px-5 py-3 text-sm font-bold text-white shadow-md transition hover:bg-sky-600"
+                  >
+                    Open Your Trips Dashboard
+                    <ArrowRight className="h-4 w-4" />
+                  </Link>
+                  <Link
+                    to="/new-trip"
+                    className="inline-flex items-center gap-2 rounded-xl border border-border bg-white px-5 py-3 text-sm font-semibold text-ink transition hover:bg-slate-50"
+                  >
+                    Create New Trip
+                  </Link>
+                </>
+              ) : (
+                <>
+                  <Link
+                    to="/demo"
+                    className="inline-flex items-center gap-2 rounded-xl bg-accent px-5 py-3 text-sm font-bold text-white shadow-md transition hover:bg-orange-600"
+                  >
+                    Open Rajasthan Demo Trip (No Login)
+                    <ArrowRight className="h-4 w-4" />
+                  </Link>
+                  <Link
+                    to="/login"
+                    className="inline-flex items-center gap-2 rounded-xl border border-border bg-white px-5 py-3 text-sm font-semibold text-ink transition hover:bg-slate-50"
+                  >
+                    Sign In / Register
+                  </Link>
+                </>
+              )}
             </div>
           </div>
 
@@ -119,14 +169,14 @@ export default function HomePage() {
               <div className="flex items-center justify-between border-b border-border pb-3">
                 <div>
                   <p className="text-xs font-semibold uppercase tracking-wider text-muted">
-                    Featured Scenario
+                    {user ? "Your Account" : "Featured Scenario"}
                   </p>
                   <h2 className="text-lg font-bold text-ink">
-                    Rajasthan Royal Circuit
+                    {user ? "Ready to Collaborate" : "Rajasthan Royal Circuit"}
                   </h2>
                 </div>
                 <span className="rounded-full bg-green-100 px-2.5 py-0.5 text-xs font-semibold text-green-700">
-                  Interactive Demo
+                  {user ? "Signed In" : "Interactive Demo"}
                 </span>
               </div>
               <div className="mt-4 space-y-3 text-sm">
@@ -137,7 +187,7 @@ export default function HomePage() {
                   </span>
                 </div>
                 <div className="flex items-center justify-between rounded-lg bg-surface px-3 py-2">
-                  <span className="text-muted">Crew & Temporal Rule</span>
+                  <span className="text-muted">Crew &amp; Temporal Rule</span>
                   <span className="font-semibold text-ink">
                     Aman, Riya, Karan (D1) · Neha (D4)
                   </span>
@@ -149,17 +199,19 @@ export default function HomePage() {
                   </span>
                 </div>
                 <div className="flex items-center justify-between rounded-lg bg-emerald-50 px-3 py-2 text-xs">
-                  <span className="font-medium text-emerald-800">Min-Transaction Settlement</span>
+                  <span className="font-medium text-emerald-800">
+                    Min-Transaction Settlement
+                  </span>
                   <span className="font-bold text-emerald-700">
                     7 expenses → 3 transfers
                   </span>
                 </div>
               </div>
               <Link
-                to="/demo"
+                to={user ? "/dashboard" : "/demo"}
                 className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-brand py-2.5 text-sm font-bold text-white hover:bg-sky-600"
               >
-                Explore Demo Trip Now
+                {user ? "Go to My Trips" : "Explore Demo Trip Now"}
                 <ArrowRight className="h-4 w-4" />
               </Link>
             </div>
