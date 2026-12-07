@@ -1,6 +1,8 @@
+import { useEffect } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { useAuth } from "@/components/providers";
 import { ErrorBoundary } from "@/components/shared/ErrorBoundary";
+import { dismissMobileKeyboard } from "@/lib/utils";
 import HomePage from "./pages/HomePage";
 import LoginPage from "./pages/LoginPage";
 import RegisterPage from "./pages/RegisterPage";
@@ -48,9 +50,48 @@ function RequireAuth({
   return <>{children}</>;
 }
 
+function KeyboardDismissOnNavigation() {
+  const { pathname, search, key } = useLocation();
+
+  useEffect(() => {
+    dismissMobileKeyboard();
+  }, [pathname, search, key]);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      dismissMobileKeyboard();
+    };
+
+    const handleDocumentClick = (e: MouseEvent) => {
+      const target = e.target;
+      if (!(target instanceof Element)) return;
+      if (target.closest("input, textarea, select, [contenteditable='true'], label")) {
+        return;
+      }
+      const active = document.activeElement;
+      if (
+        active instanceof HTMLElement &&
+        active.matches("input, textarea, select, [contenteditable='true']")
+      ) {
+        active.blur();
+      }
+    };
+
+    window.addEventListener("popstate", handlePopState);
+    document.addEventListener("click", handleDocumentClick);
+    return () => {
+      window.removeEventListener("popstate", handlePopState);
+      document.removeEventListener("click", handleDocumentClick);
+    };
+  }, []);
+
+  return null;
+}
+
 export default function App() {
   return (
     <ErrorBoundary>
+      <KeyboardDismissOnNavigation />
       <Routes>
         <Route path="/" element={<HomePage />} />
         <Route path="/login" element={<LoginPage />} />

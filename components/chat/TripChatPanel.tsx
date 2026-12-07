@@ -10,7 +10,12 @@ import { convertToBase, formatMoney } from "@/lib/currency";
 import { eligibleMemberIds } from "@/lib/temporal";
 import { computeEqualSplits } from "@/lib/splitting";
 import { createExpense, deleteExpense, sendTripMessage } from "@/lib/trip-service";
-import { getInitials, getMemberColor, formatRelativeTime } from "@/lib/utils";
+import {
+  getInitials,
+  getMemberColor,
+  formatRelativeTime,
+  dismissMobileKeyboard,
+} from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Card, Input } from "@/components/ui/primitives";
 import { CategoryBadge } from "@/components/expense/CategoryBadge";
@@ -82,6 +87,7 @@ export function TripChatPanel({
     const content = (rawInput ?? text).trim();
     if (!content || sending || readOnly) return;
 
+    dismissMobileKeyboard();
     setSending(true);
     if (!rawInput) setText("");
 
@@ -501,6 +507,7 @@ export function TripChatPanel({
               value={text}
               onChange={(e) => setText(e.target.value)}
               placeholder='Message crew or log bill e.g. "I paid 1200 for train tickets"'
+              enterKeyHint="send"
               disabled={sending}
             />
             <Button type="submit" disabled={sending || !text.trim()}>

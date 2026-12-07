@@ -147,3 +147,15 @@ export function formatRelativeTime(dateStr: string): string {
   if (hrs < 24) return `${hrs}h ago`;
   return `${Math.floor(hrs / 24)}d ago`;
 }
+
+/**
+ * Explicitly blurs any focused form control so soft keyboards on iOS/Android
+ * dismiss reliably on navigation, Back presses, tab changes, or submits.
+ */
+export function dismissMobileKeyboard(): void {
+  if (typeof document === "undefined") return;
+  const active = document.activeElement;
+  if (active instanceof HTMLElement && active !== document.body) {
+    active.blur();
+  }
+}

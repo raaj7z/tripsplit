@@ -54,6 +54,7 @@ import {
   formatShortDate,
   getInitials,
   getMemberColor,
+  dismissMobileKeyboard,
 } from "@/lib/utils";
 import { useCountUp } from "@/hooks/useCountUp";
 import { useOffline } from "@/hooks/useOffline";
@@ -125,6 +126,7 @@ export function TripWorkspace({
 
   // Keep active tab purely in React state so nothing leaks into the browser URL bar
   function switchTab(tab: TabKey) {
+    dismissMobileKeyboard();
     setActiveTab(tab);
   }
 
