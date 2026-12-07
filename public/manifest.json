@@ -1,0 +1,17 @@
+{
+  "name": "TripSplit",
+  "short_name": "TripSplit",
+  "description": "Collaborative group trip planner with multi-stop routes and smart expense settlement.",
+  "start_url": "/demo",
+  "display": "standalone",
+  "background_color": "#F8FAFC",
+  "theme_color": "#0EA5E9",
+  "icons": [
+    {
+      "src": "/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
