@@ -1,7 +1,11 @@
-import { useEffect, useRef, useState } from "react";
-import { Send, Sparkles, Undo2, Bot, Receipt } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Send, Sparkles, Undo2, Bot, Receipt, Loader2, CheckCircle2 } from "lucide-react";
 import type { Trip, TripMember, TripMessage } from "@/types";
-import type { ParsedChatExpense } from "@/lib/chat-expense-parser";
+import {
+  looksLikeExpenseMessage,
+  parseExpenseDeterministically,
+  type ParsedChatExpense,
+} from "@/lib/chat-expense-parser";
 import { convertToBase, formatMoney } from "@/lib/currency";
 import { eligibleMemberIds } from "@/lib/temporal";
 import { computeEqualSplits } from "@/lib/splitting";
@@ -46,11 +50,33 @@ export function TripChatPanel({
   );
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
+  const [pendingUserMsgs, setPendingUserMsgs] = useState<TripMessage[]>([]);
+  const [aiStatusCard, setAiStatusCard] = useState<{
+    id: string;
+    phase: "adding" | "done";
+    title: string;
+    detail: string;
+    amountText?: string;
+    splitSummary?: { name: string; amount: number }[];
+  } | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
+
+  const displayMessages = useMemo(() => {
+    const remainingPending = pendingUserMsgs.filter(
+      (pending) =>
+        !messages.some(
+          (m) =>
+            m.sender_type === pending.sender_type &&
+            m.sender_name === pending.sender_name &&
+            m.content === pending.content
+        )
+    );
+    return [...messages, ...remainingPending];
+  }, [messages, pendingUserMsgs]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages.length]);
+  }, [displayMessages.length, aiStatusCard?.phase]);
 
   async function handleSend(rawInput?: string) {
     const content = (rawInput ?? text).trim();
@@ -59,29 +85,94 @@ export function TripChatPanel({
     setSending(true);
     if (!rawInput) setText("");
 
+    // Show user message immediately in the chat stream (0ms perceived latency)
+    const nowIso = new Date().toISOString();
+    const optMsg: TripMessage = {
+      id: `opt-user-${Date.now()}`,
+      trip_id: trip.id,
+      sender_name: senderName,
+      sender_type: "user",
+      content,
+      expense_id: null,
+      metadata: null,
+      created_at: nowIso,
+    };
+    setPendingUserMsgs((prev) => [...prev, optMsg]);
+
+    // Show immediate optimistic "Adding & splitting..." status when expense-like
+    const localPreview = parseExpenseDeterministically(
+      content,
+      senderName,
+      activeMembers.map((m) => m.display_name),
+      trip.currency,
+      trip.end_date
+    );
+    const likelyExpense = localPreview.isExpense || looksLikeExpenseMessage(content);
+    const statusId = `opt-ai-${Date.now()}`;
+
+    if (likelyExpense) {
+      const previewNames =
+        localPreview.splitAmongNames && localPreview.splitAmongNames.length > 0
+          ? localPreview.splitAmongNames
+          : activeMembers.map((m) => m.display_name);
+      const previewSplitIds = eligibleMemberIds(
+        members,
+        new Date(`${localPreview.expenseDate}T12:00:00Z`)
+      );
+      const effectiveNames =
+        previewNames.length > 0
+          ? previewNames
+          : members
+              .filter((m) => previewSplitIds.includes(m.id))
+              .map((m) => m.display_name);
+      const equalPreview =
+        localPreview.isExpense && localPreview.amount > 0 && effectiveNames.length > 0
+          ? computeEqualSplits(localPreview.amount, effectiveNames)
+          : null;
+
+      setAiStatusCard({
+        id: statusId,
+        phase: "adding",
+        title: localPreview.isExpense ? localPreview.title : "Expense bill",
+        detail: localPreview.isExpense
+          ? `Adding & splitting "${localPreview.title}" across ${effectiveNames.length} member(s)...`
+          : "Adding & splitting bill...",
+        amountText:
+          localPreview.isExpense && localPreview.amount > 0
+            ? formatMoney(localPreview.amount, localPreview.currency)
+            : undefined,
+        splitSummary: equalPreview
+          ? effectiveNames.map((n) => ({ name: n, amount: equalPreview[n] ?? 0 }))
+          : undefined,
+      });
+    }
+
     try {
-      await sendTripMessage(trip.id, {
-        senderName,
-        senderType: "user",
-        content,
-      });
-
-      // Ask AI/NLP copilot endpoint if this message logs an expense
-      const res = await fetch("/api/chat-expense", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          message: content,
+      // Run chat persistence and AI bill parsing in parallel to minimize latency
+      const [, res] = await Promise.all([
+        sendTripMessage(trip.id, {
           senderName,
-          members: activeMembers.map((m) => m.display_name),
-          baseCurrency: trip.currency,
-          defaultDate: trip.end_date,
+          senderType: "user",
+          content,
         }),
-      });
+        fetch("/api/chat-expense", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            message: content,
+            senderName,
+            members: activeMembers.map((m) => m.display_name),
+            baseCurrency: trip.currency,
+            defaultDate: trip.end_date,
+          }),
+        }),
+      ]);
 
+      let handledExpense = false;
       if (res.ok) {
         const parsed = (await res.json()) as ParsedChatExpense;
         if (parsed.isExpense && parsed.amount > 0) {
+          handledExpense = true;
           const payer =
             members.find(
               (m) => m.display_name.toLowerCase() === parsed.paidByName.toLowerCase()
@@ -121,6 +212,23 @@ export function TripChatPanel({
               override_eligible: false,
             }));
 
+            const memberNameMap = Object.fromEntries(
+              members.map((m) => [m.id, m.display_name])
+            );
+            const splitSummary = splitRows.map((s) => ({
+              name: memberNameMap[s.member_id] ?? "Member",
+              amount: s.amount,
+            }));
+
+            setAiStatusCard({
+              id: statusId,
+              phase: "adding",
+              title: parsed.title,
+              detail: `Saving "${parsed.title}" paid by ${payer.display_name} across ${splitRows.length} member(s)...`,
+              amountText: formatMoney(fx.amountInBase, trip.currency),
+              splitSummary,
+            });
+
             const created = await createExpense(trip.id, {
               title: parsed.title,
               amount: parsed.amount,
@@ -134,14 +242,6 @@ export function TripChatPanel({
               notes: `Logged via TripChat by ${senderName}`,
               splits: splitRows,
             });
-
-            const memberNameMap = Object.fromEntries(
-              members.map((m) => [m.id, m.display_name])
-            );
-            const splitSummary = splitRows.map((s) => ({
-              name: memberNameMap[s.member_id] ?? "Member",
-              amount: s.amount,
-            }));
 
             await sendTripMessage(trip.id, {
               senderName: "TripSplit AI",
@@ -159,11 +259,22 @@ export function TripChatPanel({
               },
             });
 
+            setAiStatusCard({
+              id: statusId,
+              phase: "done",
+              title: parsed.title,
+              detail: `Added & split "${parsed.title}" across ${splitRows.length} member(s)`,
+              amountText: formatMoney(fx.amountInBase, trip.currency),
+              splitSummary,
+            });
+
             await onExpenseMutated(payer.display_name, "expense_added", {
               title: parsed.title,
               amount: parsed.amount,
               currency: parsed.currency,
             });
+
+            setAiStatusCard((prev) => (prev?.id === statusId ? null : prev));
 
             if (typeof navigator !== "undefined" && navigator.vibrate) {
               navigator.vibrate([10, 40, 10]);
@@ -172,7 +283,11 @@ export function TripChatPanel({
           }
         }
       }
+      if (!handledExpense) {
+        setAiStatusCard((prev) => (prev?.id === statusId ? null : prev));
+      }
     } catch (err) {
+      setAiStatusCard((prev) => (prev?.id === statusId ? null : prev));
       toast(err instanceof Error ? err.message : "Could not send message", "error");
     } finally {
       setSending(false);
@@ -225,7 +340,7 @@ export function TripChatPanel({
 
       {/* Messages Stream */}
       <div className="max-h-[420px] min-h-[280px] space-y-3 overflow-y-auto bg-white p-5">
-        {messages.map((msg) => {
+        {displayMessages.map((msg) => {
           const isAi = msg.sender_type === "ai";
           return (
             <div
@@ -305,6 +420,57 @@ export function TripChatPanel({
             </div>
           );
         })}
+        {aiStatusCard && (
+          <div className="flex items-start gap-3">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-sky-500 text-xs font-bold text-white">
+              <Bot className="h-4 w-4" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-bold text-ink">TripSplit AI</span>
+                <span className="inline-flex items-center gap-1 rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-bold text-sky-700">
+                  {aiStatusCard.phase === "adding" ? (
+                    <>
+                      <Loader2 className="h-3 w-3 animate-spin" /> Adding &amp; splitting
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 className="h-3 w-3 text-emerald-600" /> Added &amp; split
+                    </>
+                  )}
+                </span>
+              </div>
+              <p className="mt-1 text-sm text-ink">{aiStatusCard.detail}</p>
+              {(aiStatusCard.amountText || aiStatusCard.splitSummary) && (
+                <div className="mt-2 rounded-xl border border-sky-200 bg-sky-50/70 p-3 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Receipt className="h-3.5 w-3.5 text-brand" />
+                      <span className="font-bold text-ink">{aiStatusCard.title}</span>
+                    </div>
+                    {aiStatusCard.amountText && (
+                      <span className="font-mono text-sm font-black text-brand">
+                        {aiStatusCard.amountText}
+                      </span>
+                    )}
+                  </div>
+                  {aiStatusCard.splitSummary && (
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {aiStatusCard.splitSummary.map((s) => (
+                        <span
+                          key={s.name}
+                          className="rounded-md bg-white px-2 py-0.5 text-[11px] font-medium text-ink shadow-sm"
+                        >
+                          {s.name}: {formatMoney(s.amount, trip.currency)}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
         <div ref={bottomRef} />
       </div>
 

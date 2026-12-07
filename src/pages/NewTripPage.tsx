@@ -8,9 +8,27 @@ import { Card, Input } from "@/components/ui/primitives";
 import { useAuth, useToast } from "@/components/providers";
 
 async function geocodeQuick(place: string): Promise<{ lat: number; lng: number } | null> {
+  const q = place.trim();
+  if (q.length < 2) return null;
   try {
     const res = await fetch(
-      `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(place)}&format=json&limit=1`
+      `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=1`
+    );
+    if (res.ok) {
+      const data = (await res.json()) as {
+        features?: { geometry?: { coordinates?: [number, number] } }[];
+      };
+      const coords = data.features?.[0]?.geometry?.coordinates;
+      if (coords && Number.isFinite(coords[1]) && Number.isFinite(coords[0])) {
+        return { lat: coords[1], lng: coords[0] };
+      }
+    }
+  } catch {
+    // fallback to nominatim
+  }
+  try {
+    const res = await fetch(
+      `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&format=json&limit=1`
     );
     if (!res.ok) return null;
     const data = (await res.json()) as { lat: string; lon: string }[];
@@ -82,13 +100,14 @@ export default function NewTripPage() {
         user.email?.split("@")[0] ||
         "Trip Admin";
 
-      await supabase.from("trip_members").insert({
+      const { error: memberErr } = await supabase.from("trip_members").insert({
         trip_id: trip.id,
         user_id: user.id,
         display_name: displayName,
         role: "admin",
         joined_at: new Date(`${startDate}T08:00:00Z`).toISOString(),
       });
+      if (memberErr) throw new Error(memberErr.message);
 
       await supabase.rpc("set_trip_invite_secret", {
         p_trip_id: trip.id,
@@ -100,7 +119,7 @@ export default function NewTripPage() {
         geocodeQuick(destination),
       ]);
 
-      await supabase.from("stops").insert([
+      const { error: stopsErr } = await supabase.from("stops").insert([
         {
           trip_id: trip.id,
           name: origin.trim(),
@@ -118,6 +137,7 @@ export default function NewTripPage() {
           travel_mode_from_prev: "car",
         },
       ]);
+      if (stopsErr) throw new Error(stopsErr.message);
 
       sessionStorage.setItem("tripsplit_active_trip_id", trip.id);
       toast("Trip created with encrypted invite protection!", "success");

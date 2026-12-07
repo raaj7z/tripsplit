@@ -177,6 +177,43 @@ export async function setMemberRole(
   if (error) throw new Error(error.message);
 }
 
+async function geocodeStopCoords(
+  place: string
+): Promise<{ lat: number; lng: number } | null> {
+  const q = place.trim();
+  if (q.length < 2 || typeof fetch === "undefined") return null;
+  try {
+    const res = await fetch(
+      `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=1`
+    );
+    if (res.ok) {
+      const json = (await res.json()) as {
+        features?: { geometry?: { coordinates?: [number, number] } }[];
+      };
+      const coords = json.features?.[0]?.geometry?.coordinates;
+      if (coords && Number.isFinite(coords[1]) && Number.isFinite(coords[0])) {
+        return { lat: coords[1], lng: coords[0] };
+      }
+    }
+  } catch {
+    // fallback to nominatim
+  }
+  try {
+    const res = await fetch(
+      `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&format=json&limit=1`
+    );
+    if (res.ok) {
+      const data = (await res.json()) as { lat: string; lon: string }[];
+      if (data[0]) {
+        return { lat: Number(data[0].lat), lng: Number(data[0].lon) };
+      }
+    }
+  } catch {
+    // ignore geocode failure
+  }
+  return null;
+}
+
 export async function addOrInsertStop(
   tripId: string,
   input: {
@@ -192,6 +229,15 @@ export async function addOrInsertStop(
   insertAfterPosition?: number
 ): Promise<void> {
   const supabase = createClient();
+  let resolvedLat = input.lat;
+  let resolvedLng = input.lng;
+  if (resolvedLat === null || resolvedLng === null) {
+    const coords = await geocodeStopCoords(input.name);
+    if (coords) {
+      resolvedLat = coords.lat;
+      resolvedLng = coords.lng;
+    }
+  }
 
   if (isDemoTripId(tripId) || !supabase) {
     const bundle = loadDemoBundle();
@@ -202,11 +248,11 @@ export async function addOrInsertStop(
       s.position >= targetPos ? { ...s, position: s.position + 1 } : s
     );
     const newStop: Stop = {
-      id: `s-${Date.now()}`,
+      id: `s-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
       trip_id: tripId,
       name: input.name.trim(),
-      lat: input.lat,
-      lng: input.lng,
+      lat: resolvedLat,
+      lng: resolvedLng,
       position: targetPos,
       arrival_at: input.arrival_at,
       departure_at: input.departure_at,
@@ -219,11 +265,13 @@ export async function addOrInsertStop(
     return;
   }
 
-  const { data: existing } = await supabase
+  const { data: existing, error: existingErr } = await supabase
     .from("stops")
     .select("id, position")
     .eq("trip_id", tripId)
     .order("position", { ascending: true });
+
+  if (existingErr) throw new Error(existingErr.message);
 
   const list = (existing ?? []) as { id: string; position: number }[];
   const targetPos =
@@ -232,17 +280,18 @@ export async function addOrInsertStop(
   // Shift downstream stops in reverse order to preserve ordering
   const toShift = list.filter((s) => s.position >= targetPos).reverse();
   for (const s of toShift) {
-    await supabase
+    const { error: shiftErr } = await supabase
       .from("stops")
       .update({ position: s.position + 1 })
       .eq("id", s.id);
+    if (shiftErr) throw new Error(shiftErr.message);
   }
 
   const { error } = await supabase.from("stops").insert({
     trip_id: tripId,
     name: input.name.trim(),
-    lat: input.lat,
-    lng: input.lng,
+    lat: resolvedLat,
+    lng: resolvedLng,
     position: targetPos,
     arrival_at: input.arrival_at,
     departure_at: input.departure_at,

@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
+import { Loader2, Map as MapIcon } from "lucide-react";
 import type { Stop } from "@/types";
 import { TRAVEL_MODES } from "@/lib/utils";
 
@@ -42,6 +43,7 @@ function createSafePopupElement(stop: Stop, index: number): HTMLElement {
 export default function LeafletMap({ stops }: { stops: Stop[] }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
+  const [tilesLoaded, setTilesLoaded] = useState(false);
 
   const geoStops = useMemo(
     () =>
@@ -54,6 +56,8 @@ export default function LeafletMap({ stops }: { stops: Stop[] }) {
   useEffect(() => {
     if (!containerRef.current) return;
 
+    let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
+
     if (!mapRef.current) {
       mapRef.current = L.map(containerRef.current, {
         center: [26.9124, 75.7873],
@@ -61,10 +65,16 @@ export default function LeafletMap({ stops }: { stops: Stop[] }) {
         scrollWheelZoom: false,
       });
 
-      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-        attribution: "&copy; OpenStreetMap contributors",
-        maxZoom: 18,
-      }).addTo(mapRef.current);
+      const tileLayer = L.tileLayer(
+        "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
+        {
+          attribution: "&copy; OpenStreetMap contributors",
+          maxZoom: 18,
+        }
+      );
+      tileLayer.once("load", () => setTilesLoaded(true));
+      tileLayer.addTo(mapRef.current);
+      fallbackTimer = setTimeout(() => setTilesLoaded(true), 4500);
     }
 
     const map = mapRef.current;
@@ -124,6 +134,10 @@ export default function LeafletMap({ stops }: { stops: Stop[] }) {
     } else if (latLngs.length > 1) {
       map.fitBounds(L.latLngBounds(latLngs), { padding: [36, 36] });
     }
+
+    return () => {
+      if (fallbackTimer) clearTimeout(fallbackTimer);
+    };
   }, [geoStops]);
 
   useEffect(() => {
@@ -145,7 +159,20 @@ export default function LeafletMap({ stops }: { stops: Stop[] }) {
 
   return (
     <div className="overflow-hidden rounded-xl border border-border bg-white shadow-sm">
-      <div ref={containerRef} className="z-0 h-80 w-full" />
+      <div className="relative h-80 w-full bg-surface">
+        <div ref={containerRef} className="z-0 h-full w-full" />
+        {!tilesLoaded && (
+          <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-2.5 bg-surface/90 backdrop-blur-[1px]">
+            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-sky-100 text-sky-600 shadow-sm">
+              <MapIcon className="h-5 w-5" />
+            </div>
+            <div className="flex items-center gap-2 text-xs font-semibold text-ink">
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-brand" />
+              Loading route map &amp; stops...
+            </div>
+          </div>
+        )}
+      </div>
       <div className="flex flex-wrap items-center gap-3 border-t border-border bg-surface px-4 py-2 text-[11px] text-muted">
         {Object.entries(TRAVEL_MODES).map(([key, info]) => (
           <span key={key} className="inline-flex items-center gap-1.5 font-medium">

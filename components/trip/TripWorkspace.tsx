@@ -28,6 +28,7 @@ import {
   Shield,
   KeyRound,
   Lock,
+  Loader2,
 } from "lucide-react";
 import {
   fetchTripBundle,
@@ -382,27 +383,86 @@ export function TripWorkspace({
     },
     insertAfterPosition?: number
   ) {
-    await addOrInsertStop(tripId, data, insertAfterPosition);
-    await broadcastEvent(actorName, "stop_added", { name: data.name });
-    toast(`Added stop ${data.name}`, "success");
-    invalidate();
+    try {
+      await addOrInsertStop(tripId, data, insertAfterPosition);
+      await broadcastEvent(actorName, "stop_added", { name: data.name });
+      toast(`Added stop ${data.name}`, "success");
+      invalidate();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Could not add stop";
+      toast(msg, "error");
+      throw err;
+    }
+  }
+
+  async function handleRestoreDefaultRoute() {
+    if (!bundle) return;
+    const { trip: t } = bundle;
+    if (!t.origin?.trim() && !t.destination?.trim()) return;
+    try {
+      if (t.origin?.trim()) {
+        await addOrInsertStop(tripId, {
+          name: t.origin.trim(),
+          lat: null,
+          lng: null,
+          arrival_at: null,
+          departure_at: null,
+          duration_hours: null,
+          notes: "Origin",
+          travel_mode_from_prev: null,
+        });
+      }
+      if (t.destination?.trim()) {
+        await addOrInsertStop(tripId, {
+          name: t.destination.trim(),
+          lat: null,
+          lng: null,
+          arrival_at: null,
+          departure_at: null,
+          duration_hours: null,
+          notes: "Destination",
+          travel_mode_from_prev: "car",
+        });
+      }
+      await broadcastEvent(actorName, "stop_added", {
+        name: `${t.origin} → ${t.destination}`,
+      });
+      toast("Loaded origin & destination stops!", "success");
+      invalidate();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Could not load route stops", "error");
+    }
   }
 
   async function handleUpdateStop(stopId: string, patch: Partial<Stop>) {
-    await updateStop(tripId, stopId, patch);
-    await broadcastEvent(actorName, "stop_updated", { name: patch.name ?? "route leg" });
-    invalidate();
+    try {
+      await updateStop(tripId, stopId, patch);
+      await broadcastEvent(actorName, "stop_updated", { name: patch.name ?? "route leg" });
+      invalidate();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Could not update stop";
+      toast(msg, "error");
+      throw err;
+    }
   }
 
   async function handleDeleteStop(stopId: string) {
-    await deleteStop(tripId, stopId);
-    toast("Stop removed & route re-indexed", "info");
-    invalidate();
+    try {
+      await deleteStop(tripId, stopId);
+      toast("Stop removed & route re-indexed", "info");
+      invalidate();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Could not remove stop", "error");
+    }
   }
 
   async function handleReorderStop(stopId: string, direction: "up" | "down") {
-    await reorderStop(tripId, stopId, direction);
-    invalidate();
+    try {
+      await reorderStop(tripId, stopId, direction);
+      invalidate();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Could not reorder stop", "error");
+    }
   }
 
   async function handleCloseTrip() {
@@ -872,16 +932,31 @@ export function TripWorkspace({
       {/* TAB 2: ROUTE */}
       {activeTab === "route" && (
         <div className="space-y-5">
-          <Suspense fallback={<Skeleton className="h-80 w-full" />}>
+          <Suspense
+            fallback={
+              <div className="flex h-80 w-full flex-col items-center justify-center gap-2.5 rounded-xl border border-border bg-surface text-xs font-semibold text-ink">
+                <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-sky-100 text-sky-600 shadow-sm">
+                  <MapIcon className="h-5 w-5" />
+                </div>
+                <div className="flex items-center gap-2">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-brand" />
+                  Loading interactive route map...
+                </div>
+              </div>
+            }
+          >
             <LeafletMap stops={stops} />
           </Suspense>
           <RouteTimeline
             stops={stops}
+            tripOrigin={trip.origin}
+            tripDestination={trip.destination}
             readOnly={effectiveReadOnly}
             onAddOrInsert={handleAddOrInsertStop}
             onUpdateStop={handleUpdateStop}
             onDeleteStop={handleDeleteStop}
             onReorderStop={handleReorderStop}
+            onRestoreDefaultRoute={handleRestoreDefaultRoute}
           />
         </div>
       )}

@@ -17,22 +17,28 @@ import { Button } from "@/components/ui/button";
 import { Card, Input, Textarea } from "@/components/ui/primitives";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
 
-interface NominatimResult {
-  place_id: number;
+interface PlaceSuggestion {
+  place_id: string;
+  short_name: string;
   display_name: string;
-  lat: string;
-  lon: string;
+  lat: number;
+  lon: number;
 }
 
 export function RouteTimeline({
   stops,
+  tripOrigin,
+  tripDestination,
   readOnly = false,
   onAddOrInsert,
   onUpdateStop,
   onDeleteStop,
   onReorderStop,
+  onRestoreDefaultRoute,
 }: {
   stops: Stop[];
+  tripOrigin?: string;
+  tripDestination?: string;
   readOnly?: boolean;
   onAddOrInsert: (
     data: {
@@ -50,6 +56,7 @@ export function RouteTimeline({
   onUpdateStop: (stopId: string, patch: Partial<Stop>) => Promise<void>;
   onDeleteStop: (stopId: string) => Promise<void>;
   onReorderStop: (stopId: string, direction: "up" | "down") => Promise<void>;
+  onRestoreDefaultRoute?: () => Promise<void>;
 }) {
   const sorted = [...stops].sort((a, b) => a.position - b.position);
 
@@ -68,37 +75,98 @@ export function RouteTimeline({
   const [travelMode, setTravelMode] = useState<TravelMode>("car");
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [restoringRoute, setRestoringRoute] = useState(false);
 
-  const [suggestions, setSuggestions] = useState<NominatimResult[]>([]);
+  const [suggestions, setSuggestions] = useState<PlaceSuggestion[]>([]);
   const [searching, setSearching] = useState(false);
 
   useEffect(() => {
-    if (!sheetOpen || name.trim().length < 2) {
+    const query = name.trim();
+    if (!sheetOpen || query.length < 2) {
       setSuggestions([]);
       return;
     }
     const timer = setTimeout(async () => {
       setSearching(true);
       try {
-        const res = await fetch(
-          `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(name)}&format=json&limit=5`
-        );
-        if (res.ok) {
-          const data = (await res.json()) as NominatimResult[];
-          setSuggestions(data);
+        try {
+          const res = await fetch(
+            `https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&limit=6`
+          );
+          if (res.ok) {
+            const json = (await res.json()) as {
+              features?: {
+                properties?: {
+                  osm_id?: number;
+                  name?: string;
+                  city?: string;
+                  state?: string;
+                  country?: string;
+                };
+                geometry?: { coordinates?: [number, number] };
+              }[];
+            };
+            const mapped: PlaceSuggestion[] = [];
+            for (const [idx, feat] of (json.features ?? []).entries()) {
+              const p = feat.properties ?? {};
+              const coords = feat.geometry?.coordinates;
+              if (!coords || !p.name) continue;
+              const labelParts = [p.name, p.city, p.state, p.country].filter(
+                (v, i, arr) => Boolean(v) && arr.indexOf(v) === i
+              );
+              mapped.push({
+                place_id: `ph-${p.osm_id ?? idx}-${coords[0]}`,
+                short_name: p.name,
+                display_name: labelParts.join(", "),
+                lat: coords[1],
+                lon: coords[0],
+              });
+            }
+            if (mapped.length > 0) {
+              setSuggestions(mapped);
+              return;
+            }
+          }
+        } catch {
+          // fallback to Nominatim below
         }
+
+        const nomRes = await fetch(
+          `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(query)}&format=json&limit=5`
+        );
+        if (nomRes.ok) {
+          const data = (await nomRes.json()) as {
+            place_id: number;
+            display_name: string;
+            lat: string;
+            lon: string;
+          }[];
+          setSuggestions(
+            data.map((d) => ({
+              place_id: `nom-${d.place_id}`,
+              short_name: d.display_name.split(",")[0].trim(),
+              display_name: d.display_name,
+              lat: Number(d.lat),
+              lon: Number(d.lon),
+            }))
+          );
+          return;
+        }
+        setSuggestions([]);
       } catch {
         setSuggestions([]);
       } finally {
         setSearching(false);
       }
-    }, 400);
+    }, 350);
     return () => clearTimeout(timer);
   }, [name, sheetOpen]);
 
   function openAdd(afterPos?: number) {
     setEditingStop(null);
     setInsertAfterPos(afterPos);
+    setSaveError(null);
     setName("");
     setLat(null);
     setLng(null);
@@ -114,6 +182,7 @@ export function RouteTimeline({
   function openEdit(stop: Stop) {
     setEditingStop(stop);
     setInsertAfterPos(undefined);
+    setSaveError(null);
     setName(stop.name);
     setLat(stop.lat);
     setLng(stop.lng);
@@ -130,6 +199,7 @@ export function RouteTimeline({
     e.preventDefault();
     if (!name.trim()) return;
     setSaving(true);
+    setSaveError(null);
     try {
       if (editingStop) {
         await onUpdateStop(editingStop.id, {
@@ -159,6 +229,8 @@ export function RouteTimeline({
         );
       }
       setSheetOpen(false);
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : "Could not save stop");
     } finally {
       setSaving(false);
     }
@@ -172,7 +244,9 @@ export function RouteTimeline({
             Multi-Stop Itinerary ({sorted.length} stops)
           </h3>
           <p className="text-xs text-muted">
-            Ordered route with per-leg travel modes
+            {tripOrigin && tripDestination
+              ? `${tripOrigin} → ${tripDestination} · Ordered route with per-leg travel modes`
+              : "Ordered route with per-leg travel modes"}
           </p>
         </div>
         {!readOnly && (
@@ -186,15 +260,43 @@ export function RouteTimeline({
       {sorted.length === 0 ? (
         <Card className="border-dashed text-center">
           <MapPin className="mx-auto h-8 w-8 text-brand" />
-          <p className="mt-2 text-sm font-semibold text-ink">No stops added yet</p>
+          <p className="mt-2 text-sm font-semibold text-ink">
+            {tripOrigin && tripDestination
+              ? `Planned Route: ${tripOrigin} → ${tripDestination}`
+              : "No stops added yet"}
+          </p>
           <p className="mt-1 text-xs text-muted">
-            Add your starting point, intermediate stops, and destination.
+            {tripOrigin && tripDestination
+              ? "Load your starting point & destination onto the route timeline or add custom stops."
+              : "Add your starting point, intermediate stops, and destination."}
           </p>
           {!readOnly && (
-            <Button size="sm" className="mt-4" onClick={() => openAdd(undefined)}>
-              <Plus className="h-4 w-4" />
-              Add First Stop
-            </Button>
+            <div className="mt-4 flex flex-wrap justify-center gap-2">
+              {tripOrigin && tripDestination && onRestoreDefaultRoute && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={restoringRoute}
+                  onClick={async () => {
+                    setRestoringRoute(true);
+                    try {
+                      await onRestoreDefaultRoute();
+                    } finally {
+                      setRestoringRoute(false);
+                    }
+                  }}
+                >
+                  <MapPin className="h-4 w-4 text-brand" />
+                  {restoringRoute
+                    ? "Loading route..."
+                    : `Load ${tripOrigin} → ${tripDestination}`}
+                </Button>
+              )}
+              <Button size="sm" onClick={() => openAdd(undefined)}>
+                <Plus className="h-4 w-4" />
+                Add Stop
+              </Button>
+            </div>
           )}
         </Card>
       ) : (
@@ -342,9 +444,14 @@ export function RouteTimeline({
                 ? "Insert Intermediate Stop"
                 : "Add Route Stop"
           }
-          description="Search places with OpenStreetMap Nominatim or enter any stop name."
+          description="Search places to auto-pin coordinates or enter any destination name."
         >
           <form onSubmit={handleSave} className="space-y-4">
+            {saveError && (
+              <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
+                {saveError}
+              </div>
+            )}
             <div>
               <label className="mb-1 block text-xs font-semibold text-ink">
                 Stop Name
@@ -370,9 +477,9 @@ export function RouteTimeline({
                       type="button"
                       key={s.place_id}
                       onClick={() => {
-                        setName(s.display_name.split(",")[0].trim());
-                        setLat(Number(s.lat));
-                        setLng(Number(s.lon));
+                        setName(s.short_name);
+                        setLat(s.lat);
+                        setLng(s.lon);
                         setSuggestions([]);
                       }}
                       className="block w-full border-b border-border px-3 py-2 text-left text-xs text-ink last:border-b-0 hover:bg-sky-50"
