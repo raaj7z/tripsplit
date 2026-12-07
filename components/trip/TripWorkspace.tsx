@@ -1,0 +1,863 @@
+"use client";
+
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  LayoutDashboard,
+  Map as MapIcon,
+  Receipt,
+  Scale,
+  Plus,
+  Copy,
+  Users,
+  UserPlus,
+  UserMinus,
+  RotateCcw,
+  Trash2,
+  Eye,
+  ChevronDown,
+  ChevronUp,
+  Image as ImageIcon,
+  X,
+} from "lucide-react";
+import {
+  fetchTripBundle,
+  addTripMember,
+  setMemberLeftStatus,
+  addOrInsertStop,
+  updateStop,
+  deleteStop,
+  reorderStop,
+  createExpense,
+  deleteExpense,
+  updateTripStatus,
+  resetDemoBundle,
+  isDemoTripId,
+} from "@/lib/trip-service";
+import { computeNetBalances } from "@/lib/settlement";
+import { formatMoney } from "@/lib/currency";
+import { EXPENSE_CATEGORIES, formatShortDate } from "@/lib/utils";
+import { useOffline } from "@/hooks/useOffline";
+import { usePresence } from "@/hooks/usePresence";
+import { useActivityFeed } from "@/hooks/useActivityFeed";
+import { useTripRealtime } from "@/hooks/useTripRealtime";
+import { createClient } from "@/lib/supabase/client";
+import { Button } from "@/components/ui/button";
+import { Card, Input, Skeleton } from "@/components/ui/primitives";
+import { useToast } from "@/components/providers";
+import { OfflineBanner } from "@/components/shared/OfflineBanner";
+import { ShareButton } from "@/components/shared/ShareButton";
+import { ActivityFeed } from "@/components/shared/ActivityFeed";
+import { MemberAvatarStack } from "./MemberAvatarStack";
+import { RouteTimeline } from "./RouteTimeline";
+import { BalanceCard } from "@/components/expense/BalanceCard";
+import { CategoryBadge } from "@/components/expense/CategoryBadge";
+import { ExpenseSheet } from "@/components/expense/ExpenseSheet";
+import { SettlementView } from "@/components/settle/SettlementView";
+import type { Expense, Stop, TravelMode } from "@/types";
+
+const LeafletMap = lazy(() => import("./LeafletMap"));
+
+type TabKey = "overview" | "route" | "expenses" | "settle";
+
+export function TripWorkspace({
+  tripId,
+  readOnly = false,
+}: {
+  tripId: string;
+  readOnly?: boolean;
+}) {
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+  const supabase = createClient();
+
+  const [activeTab, setActiveTab] = useState<TabKey>("overview");
+  const [expenseSheetOpen, setExpenseSheetOpen] = useState(false);
+  const [expandedExpenseId, setExpandedExpenseId] = useState<string | null>(null);
+  const [receiptModalUrl, setReceiptModalUrl] = useState<string | null>(null);
+  const [newMemberName, setNewMemberName] = useState("");
+  const [newMemberJoinDate, setNewMemberJoinDate] = useState(
+    new Date().toISOString().slice(0, 10)
+  );
+  const [addingMember, setAddingMember] = useState(false);
+  const [currentUser, setCurrentUser] = useState<{ id: string; name: string } | null>(
+    null
+  );
+
+  // Sync URL hash (#overview, #route, #expenses, #settle)
+  useEffect(() => {
+    const syncFromHash = () => {
+      const h = window.location.hash.replace("#", "") as TabKey;
+      if (["overview", "route", "expenses", "settle"].includes(h)) {
+        setActiveTab(h);
+      }
+    };
+    syncFromHash();
+    window.addEventListener("hashchange", syncFromHash);
+    return () => window.removeEventListener("hashchange", syncFromHash);
+  }, []);
+
+  function switchTab(tab: TabKey) {
+    setActiveTab(tab);
+    if (typeof window !== "undefined") {
+      window.history.replaceState(null, "", `#${tab}`);
+    }
+  }
+
+  useEffect(() => {
+    if (!supabase) return;
+    supabase.auth.getUser().then(({ data }) => {
+      if (data.user) {
+        const name =
+          (data.user.user_metadata?.display_name as string | undefined) ||
+          data.user.email?.split("@")[0] ||
+          "Traveler";
+        setCurrentUser({ id: data.user.id, name });
+      }
+    });
+  }, [supabase]);
+
+  const { data: bundle, isLoading, error } = useQuery({
+    queryKey: ["trip", tripId],
+    queryFn: () => fetchTripBundle(tripId),
+  });
+
+  useTripRealtime(tripId);
+  const onlineUsers = usePresence(tripId, currentUser);
+  const { events, broadcastEvent } = useActivityFeed(
+    tripId,
+    bundle?.activity ?? []
+  );
+
+  const invalidate = () =>
+    queryClient.invalidateQueries({ queryKey: ["trip", tripId] });
+
+  const { isOffline, queuedCount, syncing, flushQueue } = useOffline(
+    tripId,
+    () => {
+      toast("Offline expenses synced!", "success");
+      invalidate();
+    }
+  );
+
+  const actorName = currentUser?.name || bundle?.members[0]?.display_name || "Traveler";
+
+  const netBalances = useMemo(() => {
+    if (!bundle) return {};
+    return computeNetBalances(bundle.expenses, bundle.splits);
+  }, [bundle]);
+
+  const totalSpend = useMemo(() => {
+    if (!bundle) return 0;
+    return bundle.expenses.reduce((s, e) => s + Number(e.amount_in_base), 0);
+  }, [bundle]);
+
+  const groupedExpenses = useMemo(() => {
+    if (!bundle) return [];
+    const groups: Record<string, Expense[]> = {};
+    for (const e of bundle.expenses) {
+      groups[e.expense_date] = groups[e.expense_date] ?? [];
+      groups[e.expense_date].push(e);
+    }
+    return Object.entries(groups).sort(([a], [b]) => b.localeCompare(a));
+  }, [bundle]);
+
+  if (isLoading) {
+    return (
+      <div className="space-y-4">
+        <Skeleton className="h-24 w-full" />
+        <div className="grid gap-4 sm:grid-cols-3">
+          <Skeleton className="h-28" />
+          <Skeleton className="h-28" />
+          <Skeleton className="h-28" />
+        </div>
+        <Skeleton className="h-64 w-full" />
+      </div>
+    );
+  }
+
+  if (error || !bundle) {
+    return (
+      <Card className="text-center">
+        <h2 className="text-lg font-bold text-ink">Could not load trip</h2>
+        <p className="mt-1 text-sm text-muted">
+          {error instanceof Error ? error.message : "Trip not found or access denied."}
+        </p>
+        <div className="mt-4 flex justify-center gap-2">
+          <Link to="/dashboard">
+            <Button variant="outline">Back to Dashboard</Button>
+          </Link>
+          <Link to="/demo">
+            <Button>Open Rajasthan Demo</Button>
+          </Link>
+        </div>
+      </Card>
+    );
+  }
+
+  const { trip, members, stops, expenses, splits } = bundle;
+  const memberById = Object.fromEntries(members.map((m) => [m.id, m]));
+  const joinUrl =
+    typeof window !== "undefined"
+      ? `${window.location.origin}/join/${trip.join_code}`
+      : `/join/${trip.join_code}`;
+  const viewUrl =
+    typeof window !== "undefined"
+      ? `${window.location.origin}/trips/${trip.id}/view`
+      : `/trips/${trip.id}/view`;
+
+  async function copyJoinCode() {
+    try {
+      await navigator.clipboard.writeText(joinUrl);
+      toast(`Copied invite link (${trip.join_code})`, "success");
+    } catch {
+      toast("Failed to copy", "error");
+    }
+  }
+
+  async function handleAddMember(e: React.FormEvent) {
+    e.preventDefault();
+    if (!newMemberName.trim()) return;
+    setAddingMember(true);
+    try {
+      const m = await addTripMember(tripId, {
+        displayName: newMemberName,
+        joinedAt: new Date(`${newMemberJoinDate}T10:00:00Z`).toISOString(),
+      });
+      await broadcastEvent(m.display_name, "member_joined", {
+        note: `Joined ${formatShortDate(newMemberJoinDate)}`,
+      });
+      setNewMemberName("");
+      toast(`${m.display_name} added to trip`, "success");
+      invalidate();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Could not add member", "error");
+    } finally {
+      setAddingMember(false);
+    }
+  }
+
+  async function handleToggleLeft(memberId: string, currentlyLeft: boolean, name: string) {
+    await setMemberLeftStatus(tripId, memberId, !currentlyLeft);
+    await broadcastEvent(actorName, "member_left", { name });
+    toast(
+      !currentlyLeft ? `${name} marked as left` : `${name} reactivated`,
+      "info"
+    );
+    invalidate();
+  }
+
+  async function handleAddOrInsertStop(
+    data: {
+      name: string;
+      lat: number | null;
+      lng: number | null;
+      arrival_at: string | null;
+      departure_at: string | null;
+      duration_hours: number | null;
+      notes: string | null;
+      travel_mode_from_prev: TravelMode | null;
+    },
+    insertAfterPosition?: number
+  ) {
+    await addOrInsertStop(tripId, data, insertAfterPosition);
+    await broadcastEvent(actorName, "stop_added", { name: data.name });
+    toast(`Added stop ${data.name}`, "success");
+    invalidate();
+  }
+
+  async function handleUpdateStop(stopId: string, patch: Partial<Stop>) {
+    await updateStop(tripId, stopId, patch);
+    await broadcastEvent(actorName, "stop_updated", { name: patch.name ?? "route leg" });
+    invalidate();
+  }
+
+  async function handleDeleteStop(stopId: string) {
+    await deleteStop(tripId, stopId);
+    toast("Stop removed & route re-indexed", "info");
+    invalidate();
+  }
+
+  async function handleReorderStop(stopId: string, direction: "up" | "down") {
+    await reorderStop(tripId, stopId, direction);
+    invalidate();
+  }
+
+  async function handleCloseTrip() {
+    await updateTripStatus(tripId, "closed");
+    await broadcastEvent(actorName, "trip_closed", {});
+    if (typeof navigator !== "undefined" && navigator.vibrate) {
+      navigator.vibrate([15, 40, 20]);
+    }
+    toast("Trip closed! Settlement plan generated.", "success");
+    switchTab("settle");
+    invalidate();
+  }
+
+  async function handleReopenTrip() {
+    await updateTripStatus(tripId, "active");
+    toast("Trip reopened", "info");
+    invalidate();
+  }
+
+  const tabs: { key: TabKey; label: string; icon: typeof LayoutDashboard }[] = [
+    { key: "overview", label: "Overview", icon: LayoutDashboard },
+    { key: "route", label: "Route", icon: MapIcon },
+    { key: "expenses", label: "Expenses", icon: Receipt },
+    { key: "settle", label: "Settle", icon: Scale },
+  ];
+
+  return (
+    <div className="space-y-5">
+      <OfflineBanner
+        isOffline={isOffline}
+        queuedCount={queuedCount}
+        syncing={syncing}
+        onSync={flushQueue}
+      />
+
+      {isDemoTripId(tripId) && !readOnly && (
+        <div className="no-print flex flex-wrap items-center justify-between gap-3 rounded-xl border border-orange-200 bg-orange-50 px-4 py-2.5 text-xs text-orange-950">
+          <span>
+            <strong>Interactive Demo Mode:</strong> Explore Aman, Riya, Karan (Day 1)
+            & Neha (joined Day 4). Changes save locally in your browser.
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              resetDemoBundle();
+              invalidate();
+              toast("Demo trip reset to initial state", "info");
+            }}
+            className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 font-semibold text-accent shadow-sm hover:bg-orange-100"
+          >
+            <RotateCcw className="h-3 w-3" />
+            Reset Demo
+          </button>
+        </div>
+      )}
+
+      {/* Top Trip Header */}
+      <div className="rounded-2xl border border-border bg-white p-5 shadow-sm">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-2xl font-black tracking-tight text-ink">
+                {trip.name}
+              </h1>
+              <span
+                className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                  trip.status === "closed"
+                    ? "bg-slate-100 text-slate-600"
+                    : "bg-green-100 text-green-700"
+                }`}
+              >
+                {trip.status === "closed" ? "Closed" : "Active"}
+              </span>
+              {readOnly && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-sky-100 px-2.5 py-0.5 text-xs font-semibold text-sky-700">
+                  <Eye className="h-3 w-3" />
+                  Read-Only View
+                </span>
+              )}
+            </div>
+            <p className="mt-1 text-xs font-medium text-muted">
+              {trip.origin} → {trip.destination} ·{" "}
+              {formatShortDate(trip.start_date)} – {formatShortDate(trip.end_date)} ·{" "}
+              Base: <span className="font-bold text-ink">{trip.currency}</span>
+            </p>
+          </div>
+
+          <div className="no-print flex flex-wrap items-center gap-2.5">
+            <MemberAvatarStack members={members} onlineUsers={onlineUsers} />
+            {!readOnly && (
+              <>
+                <Button variant="outline" size="sm" onClick={copyJoinCode}>
+                  <Copy className="h-3.5 w-3.5" />
+                  {trip.join_code}
+                </Button>
+                <ShareButton
+                  title={`Join ${trip.name} on TripSplit`}
+                  text={`Join our trip "${trip.name}" with code ${trip.join_code}:`}
+                  url={joinUrl}
+                  label="Invite"
+                />
+                <Link to={`/trips/${trip.id}/view`}>
+                  <Button variant="ghost" size="sm" title={viewUrl}>
+                    <Eye className="h-3.5 w-3.5" />
+                    Public View
+                  </Button>
+                </Link>
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* Desktop Tab Bar */}
+        <div className="no-print mt-4 hidden gap-2 border-t border-border pt-3 md:flex">
+          {tabs.map((t) => {
+            const Icon = t.icon;
+            const active = activeTab === t.key;
+            return (
+              <button
+                key={t.key}
+                type="button"
+                onClick={() => switchTab(t.key)}
+                className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-bold transition ${
+                  active
+                    ? "bg-brand text-white shadow-sm"
+                    : "text-muted hover:bg-slate-100 hover:text-ink"
+                }`}
+              >
+                <Icon className="h-4 w-4" />
+                {t.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* TAB 1: OVERVIEW */}
+      {activeTab === "overview" && (
+        <div className="space-y-5">
+          {/* Swagbucks Hero Stats */}
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Card className="border-sky-200 bg-gradient-to-br from-white to-sky-50">
+              <p className="text-xs font-bold uppercase tracking-wider text-muted">
+                Total Trip Spend
+              </p>
+              <p className="mt-1 text-4xl font-black tabular-nums text-brand">
+                {formatMoney(totalSpend, trip.currency)}
+              </p>
+              <p className="mt-1 text-xs text-muted">
+                {expenses.length} expense(s) logged
+              </p>
+            </Card>
+            <Card>
+              <p className="text-xs font-bold uppercase tracking-wider text-muted">
+                Planned Stops
+              </p>
+              <p className="mt-1 text-3xl font-black tabular-nums text-ink">
+                {stops.length}
+              </p>
+              <p className="mt-1 text-xs text-muted">
+                {stops.map((s) => s.name).join(" → ") || "No stops yet"}
+              </p>
+            </Card>
+            <Card>
+              <p className="text-xs font-bold uppercase tracking-wider text-muted">
+                Crew Status
+              </p>
+              <p className="mt-1 text-3xl font-black tabular-nums text-accent">
+                {members.filter((m) => !m.left_at).length} active
+              </p>
+              <p className="mt-1 text-xs text-muted">
+                {members.length} total traveler(s)
+              </p>
+            </Card>
+          </div>
+
+          {/* Live Balances */}
+          <div>
+            <div className="mb-2.5 flex items-center justify-between">
+              <h2 className="text-base font-bold text-ink">Live Balances</h2>
+              {!readOnly && trip.status === "active" && (
+                <Button variant="accent" size="sm" onClick={handleCloseTrip}>
+                  Close Trip & Settle
+                </Button>
+              )}
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {members.map((m) => (
+                <BalanceCard
+                  key={m.id}
+                  member={m}
+                  netBalance={netBalances[m.id] ?? 0}
+                  currency={trip.currency}
+                />
+              ))}
+            </div>
+          </div>
+
+          {/* Activity Feed + Member Management */}
+          <div className="grid gap-5 lg:grid-cols-2">
+            <ActivityFeed events={events} />
+
+            <Card>
+              <div className="mb-3 flex items-center justify-between">
+                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-muted">
+                  <Users className="h-3.5 w-3.5 text-brand" />
+                  Trip Members & Temporal Dates
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                {members.map((m) => (
+                  <div
+                    key={m.id}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-border bg-surface px-3 py-2 text-xs"
+                  >
+                    <div>
+                      <span className="font-bold text-ink">{m.display_name}</span>
+                      <span className="ml-1.5 rounded bg-white px-1.5 py-0.5 text-[10px] font-semibold uppercase text-muted">
+                        {m.role}
+                      </span>
+                      <p className="text-[11px] text-muted">
+                        Joined {formatShortDate(m.joined_at)}
+                        {m.left_at ? ` · Left ${formatShortDate(m.left_at)}` : ""}
+                      </p>
+                    </div>
+
+                    {!readOnly && m.role !== "admin" && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleToggleLeft(m.id, Boolean(m.left_at), m.display_name)
+                        }
+                        className="inline-flex items-center gap-1 rounded-lg border border-border bg-white px-2.5 py-1 text-[11px] font-semibold text-ink hover:bg-slate-50"
+                      >
+                        <UserMinus className="h-3 w-3" />
+                        {m.left_at ? "Rejoin" : "Mark Left"}
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              {!readOnly && (
+                <form
+                  onSubmit={handleAddMember}
+                  className="mt-4 grid grid-cols-12 gap-2 border-t border-border pt-3"
+                >
+                  <Input
+                    value={newMemberName}
+                    onChange={(e) => setNewMemberName(e.target.value)}
+                    placeholder="Add traveler name..."
+                    className="col-span-5 h-9 text-xs"
+                  />
+                  <Input
+                    type="date"
+                    value={newMemberJoinDate}
+                    onChange={(e) => setNewMemberJoinDate(e.target.value)}
+                    title="Join date for temporal expense eligibility"
+                    className="col-span-4 h-9 text-xs"
+                  />
+                  <Button
+                    type="submit"
+                    size="sm"
+                    disabled={addingMember}
+                    className="col-span-3 h-9"
+                  >
+                    <UserPlus className="h-3.5 w-3.5" />
+                    Add
+                  </Button>
+                </form>
+              )}
+            </Card>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 2: ROUTE */}
+      {activeTab === "route" && (
+        <div className="space-y-5">
+          <Suspense fallback={<Skeleton className="h-80 w-full" />}>
+            <LeafletMap stops={stops} />
+          </Suspense>
+          <RouteTimeline
+            stops={stops}
+            readOnly={readOnly}
+            onAddOrInsert={handleAddOrInsertStop}
+            onUpdateStop={handleUpdateStop}
+            onDeleteStop={handleDeleteStop}
+            onReorderStop={handleReorderStop}
+          />
+        </div>
+      )}
+
+      {/* TAB 3: EXPENSES */}
+      {activeTab === "expenses" && (
+        <div className="space-y-5">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-lg font-bold text-ink">
+                Expenses ({expenses.length})
+              </h2>
+              <p className="text-xs text-muted">
+                Tap an expense to inspect per-member splits
+              </p>
+            </div>
+            {!readOnly && (
+              <Button onClick={() => setExpenseSheetOpen(true)}>
+                <Plus className="h-4 w-4" />
+                Add Expense
+              </Button>
+            )}
+          </div>
+
+          {groupedExpenses.length === 0 ? (
+            <Card className="border-dashed text-center">
+              <Receipt className="mx-auto h-8 w-8 text-brand" />
+              <p className="mt-2 text-sm font-bold text-ink">
+                No expenses logged yet
+              </p>
+              <p className="mt-1 text-xs text-muted">
+                Add hotel stays, meals, or transport to track live group balances.
+              </p>
+              {!readOnly && (
+                <Button
+                  size="sm"
+                  className="mt-4"
+                  onClick={() => setExpenseSheetOpen(true)}
+                >
+                  <Plus className="h-4 w-4" />
+                  Add First Expense
+                </Button>
+              )}
+            </Card>
+          ) : (
+            <div className="space-y-5">
+              {groupedExpenses.map(([dateKey, items]) => (
+                <div key={dateKey} className="space-y-2.5">
+                  <p className="text-xs font-bold uppercase tracking-wider text-muted">
+                    {formatShortDate(dateKey)} ({dateKey})
+                  </p>
+                  {items.map((exp) => {
+                    const cat =
+                      EXPENSE_CATEGORIES[exp.category] ?? EXPENSE_CATEGORIES.other;
+                    const payer = memberById[exp.paid_by]?.display_name ?? "Unknown";
+                    const expSplits = splits.filter((s) => s.expense_id === exp.id);
+                    const expanded = expandedExpenseId === exp.id;
+
+                    return (
+                      <div
+                        key={exp.id}
+                        className="relative overflow-hidden rounded-xl border border-border bg-white shadow-sm transition hover:shadow-md"
+                      >
+                        <div
+                          className={`absolute bottom-0 left-0 top-0 w-1 ${cat.barClass}`}
+                        />
+                        <div className="p-4 pl-5">
+                          <div className="flex items-start justify-between gap-3">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedExpenseId(expanded ? null : exp.id)
+                              }
+                              className="flex-1 text-left"
+                            >
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="text-sm font-bold text-ink">
+                                  {exp.title}
+                                </span>
+                                <CategoryBadge category={exp.category} />
+                                {exp.is_fixed_cost && (
+                                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                                    Fixed Cost
+                                  </span>
+                                )}
+                              </div>
+                              <p className="mt-1 text-xs text-muted">
+                                Paid by{" "}
+                                <span className="font-semibold text-ink">
+                                  {payer}
+                                </span>{" "}
+                                · {exp.split_type === "exact" ? "Exact" : "Equal"} split
+                                among {expSplits.length}
+                              </p>
+                            </button>
+
+                            <div className="flex items-center gap-2">
+                              <div className="text-right">
+                                <p className="text-base font-black tabular-nums text-ink">
+                                  {formatMoney(exp.amount_in_base, trip.currency)}
+                                </p>
+                                {exp.currency !== trip.currency && (
+                                  <p className="text-[11px] text-muted">
+                                    Orig: {formatMoney(exp.amount, exp.currency)}
+                                  </p>
+                                )}
+                              </div>
+                              {exp.receipt_url && (
+                                <button
+                                  type="button"
+                                  onClick={() => setReceiptModalUrl(exp.receipt_url)}
+                                  className="rounded-lg border border-border p-1.5 text-brand hover:bg-sky-50"
+                                  title="View receipt"
+                                >
+                                  <ImageIcon className="h-3.5 w-3.5" />
+                                </button>
+                              )}
+                              {!readOnly && (
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    await deleteExpense(tripId, exp.id);
+                                    toast("Expense removed", "info");
+                                    invalidate();
+                                  }}
+                                  className="rounded-lg p-1.5 text-muted hover:bg-red-50 hover:text-negative"
+                                  title="Delete expense"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setExpandedExpenseId(expanded ? null : exp.id)
+                                }
+                                className="rounded-lg p-1 text-muted hover:bg-slate-100"
+                              >
+                                {expanded ? (
+                                  <ChevronUp className="h-4 w-4" />
+                                ) : (
+                                  <ChevronDown className="h-4 w-4" />
+                                )}
+                              </button>
+                            </div>
+                          </div>
+
+                          {expanded && (
+                            <div className="mt-3 border-t border-border pt-3 text-xs">
+                              {exp.notes && (
+                                <p className="mb-2 text-muted">{exp.notes}</p>
+                              )}
+                              <div className="grid gap-1.5 sm:grid-cols-2">
+                                {expSplits.map((s) => (
+                                  <div
+                                    key={s.id}
+                                    className="flex items-center justify-between rounded-lg bg-surface px-3 py-1.5"
+                                  >
+                                    <span className="font-medium text-ink">
+                                      {memberById[s.member_id]?.display_name ??
+                                        "Member"}
+                                      {s.override_eligible && (
+                                        <span className="ml-1.5 text-[10px] font-bold text-amber-700">
+                                          (Override)
+                                        </span>
+                                      )}
+                                    </span>
+                                    <span className="font-mono font-semibold text-ink">
+                                      {formatMoney(s.amount, trip.currency)}
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 4: SETTLE */}
+      {activeTab === "settle" && (
+        <SettlementView
+          trip={trip}
+          members={members}
+          expenses={expenses}
+          splits={splits}
+          readOnly={readOnly}
+          onCloseTrip={handleCloseTrip}
+          onReopenTrip={handleReopenTrip}
+        />
+      )}
+
+      {/* Floating Action Button (+) */}
+      {!readOnly && (
+        <button
+          type="button"
+          onClick={() => setExpenseSheetOpen(true)}
+          aria-label="Add expense"
+          className="no-print fixed bottom-20 right-5 z-40 flex h-14 w-14 items-center justify-center rounded-full bg-accent text-white shadow-xl transition hover:scale-105 hover:bg-orange-600 md:bottom-8 md:right-8"
+        >
+          <Plus className="h-6 w-6" />
+        </button>
+      )}
+
+      {/* Mobile Bottom Nav */}
+      <nav className="no-print fixed bottom-0 left-0 right-0 z-30 grid grid-cols-4 border-t border-border bg-white/95 backdrop-blur md:hidden">
+        {tabs.map((t) => {
+          const Icon = t.icon;
+          const active = activeTab === t.key;
+          return (
+            <button
+              key={t.key}
+              type="button"
+              onClick={() => switchTab(t.key)}
+              className={`flex flex-col items-center gap-0.5 py-2.5 text-[11px] font-semibold ${
+                active ? "text-brand" : "text-muted"
+              }`}
+            >
+              <Icon className="h-4 w-4" />
+              <span>{t.label}</span>
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* Expense Entry Sheet */}
+      {!readOnly && (
+        <ExpenseSheet
+          open={expenseSheetOpen}
+          onOpenChange={setExpenseSheetOpen}
+          members={members}
+          baseCurrency={trip.currency}
+          defaultDate={trip.end_date}
+          onSubmitExpense={async (payload) => {
+            const res = await createExpense(tripId, payload);
+            if (res.queuedOffline) {
+              toast("Saved offline — will sync automatically when back online", "info");
+            } else {
+              await broadcastEvent(
+                memberById[payload.paid_by]?.display_name ?? actorName,
+                "expense_added",
+                {
+                  title: payload.title,
+                  amount: payload.amount,
+                  currency: payload.currency,
+                }
+              );
+              toast("Expense saved & balances updated!", "success");
+              invalidate();
+            }
+          }}
+        />
+      )}
+
+      {/* Receipt Preview Modal */}
+      {receiptModalUrl && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4"
+          onClick={() => setReceiptModalUrl(null)}
+        >
+          <div
+            className="relative max-h-[85vh] max-w-lg overflow-hidden rounded-2xl bg-white p-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setReceiptModalUrl(null)}
+              className="absolute right-4 top-4 rounded-full bg-white/90 p-1.5 text-ink shadow"
+            >
+              <X className="h-4 w-4" />
+            </button>
+            <img
+              src={receiptModalUrl}
+              alt="Receipt"
+              className="max-h-[75vh] w-full rounded-xl object-contain"
+            />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
