@@ -76,7 +76,7 @@ To enable persistent multi-user auth, Postgres storage, Realtime sync, Presence,
 
 ```env
 NEXT_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
-NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...   # or NEXT_PUBLIC_SUPABASE_ANON_KEY
 SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
 GEMINI_API_KEY=                       # optional free-tier (aistudio.google.com)
 GROQ_API_KEY=                         # optional free-tier (console.groq.com)

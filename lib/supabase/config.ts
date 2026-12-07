@@ -8,7 +8,12 @@ export function getSupabaseUrl(): string {
 }
 
 export function getSupabaseAnonKey(): string {
-  return getEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY") || getEnv("VITE_SUPABASE_ANON_KEY");
+  return (
+    getEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY") ||
+    getEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY") ||
+    getEnv("VITE_SUPABASE_ANON_KEY") ||
+    getEnv("VITE_SUPABASE_PUBLISHABLE_KEY")
+  );
 }
 
 export function isSupabaseConfigured(): boolean {

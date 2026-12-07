@@ -1,5 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { getRuntimeAiConfig } from "./prompt-guard.ts";
+import { getRuntimeAiConfig } from "./prompt-guard";
 
 export async function generateLlmText(
   systemInstruction: string,

@@ -23,7 +23,11 @@ export default async function handler(
   }
 
   try {
-    const body = req.body ?? {};
+    const body = (
+      typeof req.body === "string"
+        ? JSON.parse(req.body || "{}")
+        : (req.body ?? {})
+    ) as InviteReq;
     if (body.action === "issue") {
       const code = String(body.code ?? "").trim();
       if (!code || code.length < 4 || code.length > 64) {

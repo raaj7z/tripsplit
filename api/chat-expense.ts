@@ -34,7 +34,11 @@ export default async function handler(
     });
   }
 
-  const body = req.body ?? {};
+  const rawObj =
+    typeof req.body === "string"
+      ? (JSON.parse(req.body || "{}") as ChatExpenseReq)
+      : (req.body ?? {});
+  const body = rawObj;
   const rawMessage = String(body.message ?? "").slice(0, 1000).trim();
   const senderName =
     String(body.senderName ?? "Traveler").slice(0, 60).trim() || "Traveler";

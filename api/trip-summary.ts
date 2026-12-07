@@ -16,8 +16,12 @@ export default async function handler(
     return res.status(405).json({ error: "Method not allowed" });
   }
   try {
+    const rawReqBody =
+      typeof req.body === "string"
+        ? JSON.parse(req.body)
+        : (req.body ?? {});
     const settings = getPublicAiSettings();
-    const body = sanitizeSummaryInput(req.body);
+    const body = sanitizeSummaryInput(rawReqBody);
     const fallback = buildDeterministicFallback(body);
 
     if (!settings.aiChatEnabled) {

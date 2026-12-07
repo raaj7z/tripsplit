@@ -1,4 +1,4 @@
-import type { ExpenseCategory } from "../types/index.ts";
+import type { ExpenseCategory } from "../types";
 
 export interface ParsedChatExpense {
   isExpense: boolean;

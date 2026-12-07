@@ -88,7 +88,11 @@ export default async function handler(
   const configuredUser = (process.env.GHOSTOP_ADMIN_USERNAME || "ghostop").trim();
   const configuredPass = (process.env.GHOSTOP_ADMIN_PASSWORD || "").trim();
 
-  const body = req.body ?? {};
+  const body = (
+    typeof req.body === "string"
+      ? JSON.parse(req.body || "{}")
+      : (req.body ?? {})
+  ) as GhostOpReq;
 
   if (body.action === "public-settings") {
     return res.status(200).json(getPublicAiSettings());
@@ -148,7 +152,8 @@ export default async function handler(
     return res.status(200).json({
       supabaseConfigured: Boolean(
         process.env.NEXT_PUBLIC_SUPABASE_URL &&
-          process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+          (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+            process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY)
       ),
       serviceRoleConfigured: Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY),
       anthropicConfigured: Boolean(process.env.ANTHROPIC_API_KEY),

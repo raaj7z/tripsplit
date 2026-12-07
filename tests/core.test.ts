@@ -1,14 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { eligibleMemberIds, isMemberEligibleForExpense } from "../lib/temporal.ts";
-import { computeEqualSplits, validateExactSplits } from "../lib/splitting.ts";
-import { computeNetBalances, minimizeTransactions } from "../lib/settlement.ts";
-import { escapeCsv } from "../lib/export.ts";
-import { sanitizeSummaryInput } from "../lib/summary-helper.ts";
-import { createInitialDemoBundle } from "../lib/demo-data.ts";
-import { parseExpenseDeterministically } from "../lib/chat-expense-parser.ts";
-import { decryptInvitePayload, encryptInvitePayload } from "../lib/invite-crypto.ts";
-import { detectPromptInjection, isInviteTokenRevoked, revokeInviteToken } from "../lib/prompt-guard.ts";
+import { eligibleMemberIds, isMemberEligibleForExpense } from "../lib/temporal";
+import { computeEqualSplits, validateExactSplits } from "../lib/splitting";
+import { computeNetBalances, minimizeTransactions } from "../lib/settlement";
+import { escapeCsv } from "../lib/export";
+import { sanitizeSummaryInput } from "../lib/summary-helper";
+import { createInitialDemoBundle } from "../lib/demo-data";
+import { parseExpenseDeterministically } from "../lib/chat-expense-parser";
+import { decryptInvitePayload, encryptInvitePayload } from "../lib/invite-crypto";
+import { detectPromptInjection, isInviteTokenRevoked, revokeInviteToken } from "../lib/prompt-guard";
 
 test("Edge Case 1: Person joins mid-trip is excluded from earlier expenses unless overridden", () => {
   const members = [
