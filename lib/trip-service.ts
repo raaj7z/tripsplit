@@ -1,0 +1,496 @@
+import { createClient } from "@/lib/supabase/client";
+import { createInitialDemoBundle, DEMO_TRIP_ID } from "@/lib/demo-data";
+import { enqueueOfflineExpense } from "@/lib/offline-queue";
+import type {
+  Expense,
+  ExpenseCategory,
+  ExpenseSplit,
+  MemberRole,
+  SplitType,
+  Stop,
+  TravelMode,
+  Trip,
+  TripBundle,
+  TripMember,
+} from "@/types";
+
+const DEMO_STORAGE_KEY = "tripsplit_demo_rajasthan_v1";
+
+function loadDemoBundle(): TripBundle {
+  if (typeof window === "undefined") return createInitialDemoBundle();
+  try {
+    const raw = localStorage.getItem(DEMO_STORAGE_KEY);
+    if (raw) {
+      return JSON.parse(raw) as TripBundle;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  const initial = createInitialDemoBundle();
+  saveDemoBundle(initial);
+  return initial;
+}
+
+function saveDemoBundle(bundle: TripBundle): void {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(bundle));
+  } catch {
+    // ignore quota errors
+  }
+}
+
+export function resetDemoBundle(): TripBundle {
+  const fresh = createInitialDemoBundle();
+  saveDemoBundle(fresh);
+  return fresh;
+}
+
+export function isDemoTripId(tripId: string): boolean {
+  return tripId === DEMO_TRIP_ID;
+}
+
+export async function fetchTripBundle(tripId: string): Promise<TripBundle> {
+  const supabase = createClient();
+  if (isDemoTripId(tripId) || !supabase) {
+    return loadDemoBundle();
+  }
+
+  const [tripRes, membersRes, stopsRes, expensesRes, feedRes] = await Promise.all([
+    supabase.from("trips").select("*").eq("id", tripId).single(),
+    supabase.from("trip_members").select("*").eq("trip_id", tripId).order("joined_at", { ascending: true }),
+    supabase.from("stops").select("*").eq("trip_id", tripId).order("position", { ascending: true }),
+    supabase.from("expenses").select("*").eq("trip_id", tripId).order("expense_date", { ascending: false }).order("created_at", { ascending: false }),
+    supabase.from("activity_feed").select("*").eq("trip_id", tripId).order("created_at", { ascending: false }).limit(20),
+  ]);
+
+  if (tripRes.error || !tripRes.data) {
+    throw new Error(tripRes.error?.message ?? "Trip not found");
+  }
+
+  const expenses = (expensesRes.data ?? []) as Expense[];
+  const expenseIds = expenses.map((e) => e.id);
+  let splits: ExpenseSplit[] = [];
+  if (expenseIds.length > 0) {
+    const splitsRes = await supabase
+      .from("expense_splits")
+      .select("*")
+      .in("expense_id", expenseIds);
+    splits = (splitsRes.data ?? []) as ExpenseSplit[];
+  }
+
+  return {
+    trip: tripRes.data as Trip,
+    members: (membersRes.data ?? []) as TripMember[],
+    stops: (stopsRes.data ?? []) as Stop[],
+    expenses,
+    splits,
+    activity: feedRes.data ?? [],
+  };
+}
+
+export async function addTripMember(
+  tripId: string,
+  input: { displayName: string; role?: MemberRole; joinedAt?: string }
+): Promise<TripMember> {
+  const supabase = createClient();
+  const joinedAt = input.joinedAt ?? new Date().toISOString();
+
+  if (isDemoTripId(tripId) || !supabase) {
+    const bundle = loadDemoBundle();
+    const member: TripMember = {
+      id: `m-${Date.now()}`,
+      trip_id: tripId,
+      user_id: null,
+      display_name: input.displayName.trim(),
+      role: input.role ?? "member",
+      joined_at: joinedAt,
+      left_at: null,
+    };
+    bundle.members.push(member);
+    saveDemoBundle(bundle);
+    return member;
+  }
+
+  const { data, error } = await supabase
+    .from("trip_members")
+    .insert({
+      trip_id: tripId,
+      display_name: input.displayName.trim(),
+      role: input.role ?? "member",
+      joined_at: joinedAt,
+    })
+    .select("*")
+    .single();
+  if (error || !data) throw new Error(error?.message ?? "Failed to add member");
+  return data as TripMember;
+}
+
+export async function setMemberLeftStatus(
+  tripId: string,
+  memberId: string,
+  left: boolean
+): Promise<void> {
+  const supabase = createClient();
+  const leftAt = left ? new Date().toISOString() : null;
+
+  if (isDemoTripId(tripId) || !supabase) {
+    const bundle = loadDemoBundle();
+    bundle.members = bundle.members.map((m) =>
+      m.id === memberId ? { ...m, left_at: leftAt } : m
+    );
+    saveDemoBundle(bundle);
+    return;
+  }
+
+  const { error } = await supabase
+    .from("trip_members")
+    .update({ left_at: leftAt })
+    .eq("id", memberId);
+  if (error) throw new Error(error.message);
+}
+
+export async function addOrInsertStop(
+  tripId: string,
+  input: {
+    name: string;
+    lat: number | null;
+    lng: number | null;
+    arrival_at: string | null;
+    departure_at: string | null;
+    duration_hours: number | null;
+    notes: string | null;
+    travel_mode_from_prev: TravelMode | null;
+  },
+  insertAfterPosition?: number
+): Promise<void> {
+  const supabase = createClient();
+
+  if (isDemoTripId(tripId) || !supabase) {
+    const bundle = loadDemoBundle();
+    const sorted = [...bundle.stops].sort((a, b) => a.position - b.position);
+    const targetPos =
+      insertAfterPosition !== undefined ? insertAfterPosition + 1 : sorted.length;
+    const shifted = sorted.map((s) =>
+      s.position >= targetPos ? { ...s, position: s.position + 1 } : s
+    );
+    const newStop: Stop = {
+      id: `s-${Date.now()}`,
+      trip_id: tripId,
+      name: input.name.trim(),
+      lat: input.lat,
+      lng: input.lng,
+      position: targetPos,
+      arrival_at: input.arrival_at,
+      departure_at: input.departure_at,
+      duration_hours: input.duration_hours,
+      notes: input.notes,
+      travel_mode_from_prev: targetPos === 0 ? null : input.travel_mode_from_prev ?? "car",
+    };
+    bundle.stops = [...shifted, newStop].sort((a, b) => a.position - b.position);
+    saveDemoBundle(bundle);
+    return;
+  }
+
+  const { data: existing } = await supabase
+    .from("stops")
+    .select("id, position")
+    .eq("trip_id", tripId)
+    .order("position", { ascending: true });
+
+  const list = (existing ?? []) as { id: string; position: number }[];
+  const targetPos =
+    insertAfterPosition !== undefined ? insertAfterPosition + 1 : list.length;
+
+  // Shift downstream stops in reverse order to preserve ordering
+  const toShift = list.filter((s) => s.position >= targetPos).reverse();
+  for (const s of toShift) {
+    await supabase
+      .from("stops")
+      .update({ position: s.position + 1 })
+      .eq("id", s.id);
+  }
+
+  const { error } = await supabase.from("stops").insert({
+    trip_id: tripId,
+    name: input.name.trim(),
+    lat: input.lat,
+    lng: input.lng,
+    position: targetPos,
+    arrival_at: input.arrival_at,
+    departure_at: input.departure_at,
+    duration_hours: input.duration_hours,
+    notes: input.notes,
+    travel_mode_from_prev: targetPos === 0 ? null : input.travel_mode_from_prev ?? "car",
+  });
+  if (error) throw new Error(error.message);
+}
+
+export async function updateStop(
+  tripId: string,
+  stopId: string,
+  patch: Partial<Stop>
+): Promise<void> {
+  const supabase = createClient();
+
+  if (isDemoTripId(tripId) || !supabase) {
+    const bundle = loadDemoBundle();
+    bundle.stops = bundle.stops.map((s) => (s.id === stopId ? { ...s, ...patch } : s));
+    saveDemoBundle(bundle);
+    return;
+  }
+
+  const { error } = await supabase.from("stops").update(patch).eq("id", stopId);
+  if (error) throw new Error(error.message);
+}
+
+export async function deleteStop(tripId: string, stopId: string): Promise<void> {
+  const supabase = createClient();
+
+  if (isDemoTripId(tripId) || !supabase) {
+    const bundle = loadDemoBundle();
+    const remaining = bundle.stops
+      .filter((s) => s.id !== stopId)
+      .sort((a, b) => a.position - b.position)
+      .map((s, idx) => ({
+        ...s,
+        position: idx,
+        travel_mode_from_prev: idx === 0 ? null : s.travel_mode_from_prev ?? "car",
+      }));
+    bundle.stops = remaining;
+    saveDemoBundle(bundle);
+    return;
+  }
+
+  const { error } = await supabase.from("stops").delete().eq("id", stopId);
+  if (error) throw new Error(error.message);
+
+  const { data: remaining } = await supabase
+    .from("stops")
+    .select("id, position, travel_mode_from_prev")
+    .eq("trip_id", tripId)
+    .order("position", { ascending: true });
+
+  const list = (remaining ?? []) as Stop[];
+  for (let idx = 0; idx < list.length; idx++) {
+    await supabase
+      .from("stops")
+      .update({
+        position: idx,
+        travel_mode_from_prev: idx === 0 ? null : list[idx].travel_mode_from_prev ?? "car",
+      })
+      .eq("id", list[idx].id);
+  }
+}
+
+export async function reorderStop(
+  tripId: string,
+  stopId: string,
+  direction: "up" | "down"
+): Promise<void> {
+  const supabase = createClient();
+
+  if (isDemoTripId(tripId) || !supabase) {
+    const bundle = loadDemoBundle();
+    const sorted = [...bundle.stops].sort((a, b) => a.position - b.position);
+    const idx = sorted.findIndex((s) => s.id === stopId);
+    const swapIdx = direction === "up" ? idx - 1 : idx + 1;
+    if (idx < 0 || swapIdx < 0 || swapIdx >= sorted.length) return;
+    [sorted[idx], sorted[swapIdx]] = [sorted[swapIdx], sorted[idx]];
+    bundle.stops = sorted.map((s, pos) => ({
+      ...s,
+      position: pos,
+      travel_mode_from_prev: pos === 0 ? null : s.travel_mode_from_prev ?? "car",
+    }));
+    saveDemoBundle(bundle);
+    return;
+  }
+
+  const { data } = await supabase
+    .from("stops")
+    .select("*")
+    .eq("trip_id", tripId)
+    .order("position", { ascending: true });
+  const sorted = (data ?? []) as Stop[];
+  const idx = sorted.findIndex((s) => s.id === stopId);
+  const swapIdx = direction === "up" ? idx - 1 : idx + 1;
+  if (idx < 0 || swapIdx < 0 || swapIdx >= sorted.length) return;
+  [sorted[idx], sorted[swapIdx]] = [sorted[swapIdx], sorted[idx]];
+
+  for (let pos = 0; pos < sorted.length; pos++) {
+    await supabase
+      .from("stops")
+      .update({
+        position: pos,
+        travel_mode_from_prev: pos === 0 ? null : sorted[pos].travel_mode_from_prev ?? "car",
+      })
+      .eq("id", sorted[pos].id);
+  }
+}
+
+export async function createExpense(
+  tripId: string,
+  input: {
+    title: string;
+    amount: number;
+    currency: string;
+    amount_in_base: number;
+    category: ExpenseCategory;
+    expense_date: string;
+    paid_by: string;
+    split_type: SplitType;
+    is_fixed_cost: boolean;
+    notes: string | null;
+    splits: { member_id: string; amount: number; override_eligible: boolean }[];
+    receiptFile?: File | null;
+  }
+): Promise<{ queuedOffline: boolean }> {
+  const supabase = createClient();
+
+  if (isDemoTripId(tripId) || !supabase) {
+    const bundle = loadDemoBundle();
+    const expId = `e-${Date.now()}`;
+    let receiptUrl: string | null = null;
+    if (input.receiptFile) {
+      receiptUrl = await fileToDataUrl(input.receiptFile);
+    }
+    const expense: Expense = {
+      id: expId,
+      trip_id: tripId,
+      title: input.title.trim(),
+      amount: input.amount,
+      currency: input.currency,
+      amount_in_base: input.amount_in_base,
+      category: input.category,
+      expense_date: input.expense_date,
+      paid_by: input.paid_by,
+      split_type: input.split_type,
+      is_fixed_cost: input.is_fixed_cost,
+      notes: input.notes,
+      receipt_url: receiptUrl,
+      created_by: null,
+      created_at: new Date().toISOString(),
+    };
+    const splitRows: ExpenseSplit[] = input.splits.map((s) => ({
+      id: `${expId}-${s.member_id}`,
+      expense_id: expId,
+      member_id: s.member_id,
+      amount: s.amount,
+      override_eligible: s.override_eligible,
+    }));
+    bundle.expenses.unshift(expense);
+    bundle.splits.push(...splitRows);
+    saveDemoBundle(bundle);
+    return { queuedOffline: false };
+  }
+
+  // Offline queueing when disconnected
+  if (typeof navigator !== "undefined" && !navigator.onLine) {
+    await enqueueOfflineExpense({
+      id: `offline-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      trip_id: tripId,
+      title: input.title.trim(),
+      amount: input.amount,
+      currency: input.currency,
+      amount_in_base: input.amount_in_base,
+      category: input.category,
+      expense_date: input.expense_date,
+      paid_by: input.paid_by,
+      split_type: input.split_type,
+      is_fixed_cost: input.is_fixed_cost,
+      notes: input.notes,
+      splits: input.splits,
+      queued_at: new Date().toISOString(),
+    });
+    return { queuedOffline: true };
+  }
+
+  let receiptUrl: string | null = null;
+  if (input.receiptFile) {
+    const ext = input.receiptFile.name.split(".").pop() ?? "jpg";
+    const path = `${tripId}/${Date.now()}.${ext}`;
+    const { error: uploadErr } = await supabase.storage
+      .from("receipts")
+      .upload(path, input.receiptFile);
+    if (!uploadErr) {
+      const { data: pub } = supabase.storage.from("receipts").getPublicUrl(path);
+      receiptUrl = pub.publicUrl;
+    }
+  }
+
+  const { data: exp, error } = await supabase
+    .from("expenses")
+    .insert({
+      trip_id: tripId,
+      title: input.title.trim(),
+      amount: input.amount,
+      currency: input.currency,
+      amount_in_base: input.amount_in_base,
+      category: input.category,
+      expense_date: input.expense_date,
+      paid_by: input.paid_by,
+      split_type: input.split_type,
+      is_fixed_cost: input.is_fixed_cost,
+      notes: input.notes,
+      receipt_url: receiptUrl,
+    })
+    .select("id")
+    .single();
+
+  if (error || !exp) throw new Error(error?.message ?? "Failed to save expense");
+
+  if (input.splits.length > 0) {
+    const { error: splitErr } = await supabase.from("expense_splits").insert(
+      input.splits.map((s) => ({
+        expense_id: exp.id,
+        member_id: s.member_id,
+        amount: s.amount,
+        override_eligible: s.override_eligible,
+      }))
+    );
+    if (splitErr) throw new Error(splitErr.message);
+  }
+
+  return { queuedOffline: false };
+}
+
+export async function deleteExpense(tripId: string, expenseId: string): Promise<void> {
+  const supabase = createClient();
+
+  if (isDemoTripId(tripId) || !supabase) {
+    const bundle = loadDemoBundle();
+    bundle.expenses = bundle.expenses.filter((e) => e.id !== expenseId);
+    bundle.splits = bundle.splits.filter((s) => s.expense_id !== expenseId);
+    saveDemoBundle(bundle);
+    return;
+  }
+
+  const { error } = await supabase.from("expenses").delete().eq("id", expenseId);
+  if (error) throw new Error(error.message);
+}
+
+export async function updateTripStatus(
+  tripId: string,
+  status: "active" | "closed"
+): Promise<void> {
+  const supabase = createClient();
+
+  if (isDemoTripId(tripId) || !supabase) {
+    const bundle = loadDemoBundle();
+    bundle.trip = { ...bundle.trip, status };
+    saveDemoBundle(bundle);
+    return;
+  }
+
+  const { error } = await supabase.from("trips").update({ status }).eq("id", tripId);
+  if (error) throw new Error(error.message);
+}
+
+function fileToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result ?? ""));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+}
