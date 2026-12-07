@@ -1,12 +1,22 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
-import { ShieldCheck, KeyRound, Lock, ArrowRight, ArrowLeft } from "lucide-react";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { ShieldCheck, KeyRound, Lock, ArrowRight, ArrowLeft, CheckCircle2 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Card, Input, Textarea } from "@/components/ui/primitives";
 import { useAuth, useToast } from "@/components/providers";
 
+const PENDING_JOIN_TOKEN_KEY = "tripsplit_pending_join_token";
+
 function extractToken(raw: string): string {
+  const queryMatch = raw.match(/[?&]token=([^&\s]+)/i);
+  if (queryMatch?.[1]) {
+    try {
+      return decodeURIComponent(queryMatch[1]).trim();
+    } catch {
+      return queryMatch[1].trim();
+    }
+  }
   const match = raw.match(/Encrypted Token:\s*([^\s]+)/i);
   if (match?.[1]) return match[1].trim();
   return raw.trim();
@@ -14,21 +24,32 @@ function extractToken(raw: string): string {
 
 export default function JoinPage() {
   const { code: routeCode = "" } = useParams<{ code: string }>();
+  const [searchParams] = useSearchParams();
+  const urlToken = (searchParams.get("token") || routeCode || "").trim();
   const navigate = useNavigate();
   const { toast } = useToast();
   const { user } = useAuth();
   const supabase = createClient();
 
-  const [encryptedToken, setEncryptedToken] = useState(routeCode);
+  const [encryptedToken, setEncryptedToken] = useState(
+    () =>
+      urlToken ||
+      (typeof window !== "undefined"
+        ? sessionStorage.getItem(PENDING_JOIN_TOKEN_KEY) || ""
+        : "")
+  );
+  const [tokenAppliedFromLink, setTokenAppliedFromLink] = useState(Boolean(urlToken));
   const [secretCode, setSecretCode] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [joining, setJoining] = useState(false);
 
   useEffect(() => {
-    if (routeCode) {
-      navigate("/join", { replace: true });
+    if (urlToken) {
+      setEncryptedToken(urlToken);
+      setTokenAppliedFromLink(true);
+      sessionStorage.setItem(PENDING_JOIN_TOKEN_KEY, urlToken);
     }
-  }, [routeCode, navigate]);
+  }, [urlToken]);
 
   useEffect(() => {
     if (user && !displayName) {
@@ -62,11 +83,17 @@ export default function JoinPage() {
             encryptedToken: tokenInput,
           }),
         });
-        const data = (await res.json()) as {
-          valid?: boolean;
-          code?: string;
-          error?: string;
-        };
+        const rawText = await res.text();
+        let data: { valid?: boolean; code?: string; error?: string } = {};
+        try {
+          data = JSON.parse(rawText) as {
+            valid?: boolean;
+            code?: string;
+            error?: string;
+          };
+        } catch {
+          throw new Error(`Invite verification server error (HTTP ${res.status})`);
+        }
         if (!res.ok || !data.valid || !data.code) {
           throw new Error(data.error || "Invalid or expired encrypted token");
         }
@@ -109,6 +136,7 @@ export default function JoinPage() {
       }
 
       const resolvedId = joinedTripId as string;
+      sessionStorage.removeItem(PENDING_JOIN_TOKEN_KEY);
       sessionStorage.setItem("tripsplit_active_trip_id", resolvedId);
       toast("Verified & joined trip securely!", "success");
       navigate("/trip", { state: { tripId: resolvedId } });
@@ -155,9 +183,17 @@ export default function JoinPage() {
             Join a Protected Trip
           </h1>
           <p className="mt-1 text-xs text-muted">
-            Paste the AES-GCM encrypted invite token (or full invite message) and
-            enter the secret passcode from your trip organizer.
+            {tokenAppliedFromLink
+              ? "Your encrypted invite token is already loaded from the invite link. Enter the secret passcode from your trip organizer."
+              : "Open a shared invite link or paste the encrypted invite token and enter the secret passcode from your trip organizer."}
           </p>
+
+          {tokenAppliedFromLink && (
+            <div className="mt-3 flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800">
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+              <span>Encrypted invite token applied from link</span>
+            </div>
+          )}
 
           <form onSubmit={handleJoin} className="mt-4 space-y-3.5">
             <div>

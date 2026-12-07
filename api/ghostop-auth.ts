@@ -108,6 +108,7 @@ export default async function handler(
   req: { method?: string; body?: GhostOpReq | string },
   res: { status: (code: number) => { json: (data: unknown) => void } }
 ) {
+  try {
   if (req.method !== "POST") {
     return res.status(405).json({ error: "Method not allowed" });
   }
@@ -404,4 +405,9 @@ export default async function handler(
   }
 
   return res.status(400).json({ error: "Invalid action" });
+  } catch (err) {
+    return res.status(500).json({
+      error: err instanceof Error ? err.message : "Internal admin handler error",
+    });
+  }
 }

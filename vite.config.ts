@@ -54,14 +54,23 @@ function adaptHandler(
 }
 
 function localApiMiddleware(): Plugin {
+  const register = (server: {
+    middlewares: {
+      use: (
+        route: string,
+        fn: (req: IncomingMessage, res: ServerResponse) => Promise<unknown>
+      ) => void;
+    };
+  }) => {
+    server.middlewares.use("/api/trip-summary", adaptHandler(tripSummaryHandler));
+    server.middlewares.use("/api/chat-expense", adaptHandler(chatExpenseHandler));
+    server.middlewares.use("/api/invite-token", adaptHandler(inviteTokenHandler));
+    server.middlewares.use("/api/ghostop-auth", adaptHandler(ghostOpHandler));
+  };
   return {
     name: "tripsplit-local-api",
-    configureServer(server) {
-      server.middlewares.use("/api/trip-summary", adaptHandler(tripSummaryHandler));
-      server.middlewares.use("/api/chat-expense", adaptHandler(chatExpenseHandler));
-      server.middlewares.use("/api/invite-token", adaptHandler(inviteTokenHandler));
-      server.middlewares.use("/api/ghostop-auth", adaptHandler(ghostOpHandler));
-    },
+    configureServer: register,
+    configurePreviewServer: register,
   };
 }
 

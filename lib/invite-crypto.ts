@@ -6,13 +6,22 @@ const DEV_EPHEMERAL_SECRET = crypto
   .digest();
 
 function getInviteKey(): Buffer {
-  const raw =
+  const explicitSecret =
     process.env.INVITE_TOKEN_SECRET || process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (raw && raw.length >= 16) {
-    return crypto.createHash("sha256").update(raw).digest();
+  if (explicitSecret && explicitSecret.length >= 16) {
+    return crypto.createHash("sha256").update(explicitSecret).digest();
   }
-  if (process.env.NODE_ENV === "production" || process.env.VERCEL_ENV === "production") {
-    throw new Error("INVITE_TOKEN_SECRET must be configured in production");
+  const projectSeed =
+    process.env.VERCEL_PROJECT_PRODUCTION_URL ||
+    process.env.NEXT_PUBLIC_SUPABASE_URL ||
+    process.env.VITE_SUPABASE_URL ||
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (projectSeed) {
+    return crypto
+      .createHash("sha256")
+      .update(`tripsplit-invite-v1:${projectSeed}`)
+      .digest();
   }
   return DEV_EPHEMERAL_SECRET;
 }

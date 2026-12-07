@@ -222,13 +222,21 @@ export default function GhostOpPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...payload, sessionToken: token }),
       });
-      const json = (await res.json()) as T & { error?: string };
+      const rawText = await res.text();
+      let json: (T & { error?: string }) | null = null;
+      try {
+        json = JSON.parse(rawText) as T & { error?: string };
+      } catch {
+        throw new Error(
+          `Admin auth endpoint returned HTTP ${res.status} (check Vercel function logs & env vars)`
+        );
+      }
       if (!res.ok) {
         if (res.status === 401) {
           sessionStorage.removeItem(GHOST_SESSION_KEY);
           setSessionToken("");
         }
-        throw new Error(json.error || `Request failed (${res.status})`);
+        throw new Error(json?.error || `Request failed (${res.status})`);
       }
       return json;
     },
@@ -334,12 +342,20 @@ export default function GhostOpPage() {
           password: passwordInput,
         }),
       });
-      const data = (await res.json()) as {
+      const rawText = await res.text();
+      let data: {
         ok?: boolean;
         sessionToken?: string;
         username?: string;
         error?: string;
-      };
+      } = {};
+      try {
+        data = JSON.parse(rawText) as typeof data;
+      } catch {
+        throw new Error(
+          `Admin auth endpoint returned HTTP ${res.status} — ensure /api/ghostop-auth is running and GHOSTOP_ADMIN_PASSWORD is set.`
+        );
+      }
       if (!res.ok || !data.sessionToken) {
         throw new Error(data.error || "Authentication rejected");
       }

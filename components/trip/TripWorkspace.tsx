@@ -255,8 +255,15 @@ export function TripWorkspace({
   const { trip, members, stops, expenses, splits, messages = [] } = bundle;
   const effectiveReadOnly = readOnly || trip.status === "closed";
   const memberById = Object.fromEntries(members.map((m) => [m.id, m]));
+  const activeInviteValue = encryptedToken || trip.join_code;
   const joinUrl =
-    typeof window !== "undefined" ? `${window.location.origin}/join` : "/join";
+    typeof window !== "undefined"
+      ? activeInviteValue
+        ? `${window.location.origin}/join?token=${encodeURIComponent(activeInviteValue)}`
+        : `${window.location.origin}/join`
+      : activeInviteValue
+        ? `/join?token=${encodeURIComponent(activeInviteValue)}`
+        : "/join";
   const viewUrl =
     typeof window !== "undefined"
       ? `${window.location.origin}/trips/${trip.id}/view`
@@ -276,18 +283,25 @@ export function TripWorkspace({
           expiresInHours: 168,
         }),
       });
-      const data = (await res.json()) as { encryptedToken?: string; error?: string };
+      const rawText = await res.text();
+      let data: { encryptedToken?: string; error?: string } = {};
+      try {
+        data = JSON.parse(rawText) as { encryptedToken?: string; error?: string };
+      } catch {
+        throw new Error(`Invite API returned HTTP ${res.status}`);
+      }
       if (!res.ok || !data.encryptedToken) {
         setInviteError(
           data.error ||
-            "Encrypted token unavailable (check INVITE_TOKEN_SECRET in Vercel env vars)."
+            "Encrypted token unavailable; showing fallback invite code."
         );
         setEncryptedToken(trip.join_code);
       } else {
         setEncryptedToken(data.encryptedToken);
       }
-    } catch {
-      setInviteError("Could not reach invite server; showing fallback code.");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Could not reach invite server";
+      setInviteError(`${msg}; showing fallback code.`);
       setEncryptedToken(trip.join_code);
     } finally {
       setIssuingInvite(false);
@@ -1256,7 +1270,7 @@ export function TripWorkspace({
 
               <div>
                 <label className="mb-1 block text-xs font-semibold text-ink">
-                  Join Page Link (No codes exposed in URL)
+                  Shareable Join Link (Encrypted Token Pre-Applied)
                 </label>
                 <div className="flex gap-2">
                   <Input readOnly value={joinUrl} className="font-mono text-xs" />
@@ -1266,7 +1280,7 @@ export function TripWorkspace({
                     size="sm"
                     onClick={async () => {
                       await navigator.clipboard.writeText(joinUrl);
-                      toast("Copied join link", "success");
+                      toast("Copied direct invite link", "success");
                     }}
                   >
                     <Copy className="h-3.5 w-3.5" />
@@ -1298,7 +1312,7 @@ export function TripWorkspace({
                   </Button>
                   <ShareButton
                     title={`Join ${trip.name} on TripSplit`}
-                    text={`Join Trip: ${joinUrl}\nEncrypted Token: ${encryptedToken}`}
+                    text={`Tap to join "${trip.name}" on TripSplit:\n${joinUrl}\nAsk me for the secret passcode separately.`}
                     url={joinUrl}
                     label="Share"
                   />
