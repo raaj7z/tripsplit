@@ -2,9 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import confetti from "canvas-confetti";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
-  ShieldCheck,
-  KeyRound,
-  Lock,
+  Sparkles,
   ArrowRight,
   ArrowLeft,
   CheckCircle2,
@@ -13,13 +11,15 @@ import {
   Calendar,
   Eye,
   Receipt,
+  Users,
+  Link2,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { fetchTripPreviewByToken } from "@/lib/trip-service";
 import { formatMoney } from "@/lib/currency";
 import { formatShortDate } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { Card, Input, Textarea } from "@/components/ui/primitives";
+import { Card, Input } from "@/components/ui/primitives";
 import { useAuth, useToast } from "@/components/providers";
 import type { TripBundle } from "@/types";
 
@@ -34,7 +34,7 @@ function extractToken(raw: string): string {
       return queryMatch[1].trim();
     }
   }
-  const match = raw.match(/Encrypted Token:\s*([^\s]+)/i);
+  const match = raw.match(/(?:Encrypted Token|Invite Code):\s*([^\s]+)/i);
   if (match?.[1]) return match[1].trim();
   return raw.trim();
 }
@@ -57,13 +57,87 @@ export default function JoinPage() {
         : "")
   );
   const [tokenAppliedFromLink, setTokenAppliedFromLink] = useState(Boolean(urlToken));
-  const [secretCode, setSecretCode] = useState("");
+  const [showManualLinkInput, setShowManualLinkInput] = useState(!urlToken);
+  const [codeLetters, setCodeLetters] = useState<string[]>(["", "", "", "", ""]);
   const [displayName, setDisplayName] = useState("");
   const [joining, setJoining] = useState(false);
   const [joinedSuccess, setJoinedSuccess] = useState(false);
   const [previewBundle, setPreviewBundle] = useState<TripBundle | null>(null);
   const [loadingPreview, setLoadingPreview] = useState(false);
-  const passcodeInputRef = useRef<HTMLInputElement | null>(null);
+  const codeBoxRefs = useRef<(HTMLInputElement | null)[]>([]);
+
+  const joinedCode = codeLetters.join("").toUpperCase();
+
+  function focusFirstCodeBox() {
+    const firstBox = codeBoxRefs.current[0];
+    if (!firstBox) return;
+    firstBox.scrollIntoView({ behavior: "smooth", block: "center" });
+    firstBox.focus();
+  }
+
+  function applyPastedLetters(raw: string, startIdx = 0) {
+    const clean = raw.replace(/[^a-zA-Z]/g, "").toUpperCase();
+    if (!clean) return;
+    setCodeLetters((prev) => {
+      const next = [...prev];
+      const base = clean.length >= 4 ? 0 : startIdx;
+      for (let i = 0; i < clean.length && base + i < 5; i += 1) {
+        next[base + i] = clean[i];
+      }
+      const focusIdx = Math.min(4, base + clean.length);
+      requestAnimationFrame(() => codeBoxRefs.current[focusIdx]?.focus());
+      return next;
+    });
+  }
+
+  function handleCodeBoxChange(idx: number, value: string) {
+    const lettersOnly = value.replace(/[^a-zA-Z]/g, "").toUpperCase();
+    if (lettersOnly.length > 1) {
+      applyPastedLetters(lettersOnly, idx);
+      return;
+    }
+    const char = lettersOnly.slice(-1);
+    setCodeLetters((prev) => {
+      const next = [...prev];
+      next[idx] = char;
+      return next;
+    });
+    if (char && idx < 4) {
+      codeBoxRefs.current[idx + 1]?.focus();
+    }
+  }
+
+  function handleCodeBoxKeyDown(
+    idx: number,
+    e: React.KeyboardEvent<HTMLInputElement>
+  ) {
+    if (e.key === "Backspace") {
+      if (codeLetters[idx]) {
+        setCodeLetters((prev) => {
+          const next = [...prev];
+          next[idx] = "";
+          return next;
+        });
+      } else if (idx > 0) {
+        setCodeLetters((prev) => {
+          const next = [...prev];
+          next[idx - 1] = "";
+          return next;
+        });
+        codeBoxRefs.current[idx - 1]?.focus();
+      }
+      e.preventDefault();
+      return;
+    }
+    if (e.key === "ArrowLeft" && idx > 0) {
+      codeBoxRefs.current[idx - 1]?.focus();
+      e.preventDefault();
+    }
+    if (e.key === "ArrowRight" && idx < 4) {
+      codeBoxRefs.current[idx + 1]?.focus();
+      e.preventDefault();
+    }
+  }
 
   const metaPreview = {
     tripName: searchParams.get("t")?.trim() || "",
@@ -98,6 +172,7 @@ export default function JoinPage() {
     if (urlToken) {
       setEncryptedToken(urlToken);
       setTokenAppliedFromLink(true);
+      setShowManualLinkInput(false);
       sessionStorage.setItem(PENDING_JOIN_TOKEN_KEY, urlToken);
     }
   }, [urlToken]);
@@ -139,10 +214,16 @@ export default function JoinPage() {
   async function handleJoin(e: React.FormEvent) {
     e.preventDefault();
     const tokenInput = extractToken(encryptedToken);
-    const secretInput = secretCode.trim();
+    const codeInput = joinedCode.trim();
 
-    if (!tokenInput || !secretInput) {
-      toast("Both Encrypted Invite Token and Secret Passcode are required", "error");
+    if (!tokenInput) {
+      toast("Open an invite link or paste your trip invite link first", "error");
+      setShowManualLinkInput(true);
+      return;
+    }
+    if (codeInput.length < 4) {
+      toast("Please enter the 4 or 5 letter trip code", "error");
+      focusFirstCodeBox();
       return;
     }
 
@@ -167,10 +248,10 @@ export default function JoinPage() {
             error?: string;
           };
         } catch {
-          throw new Error(`Invite verification server error (HTTP ${res.status})`);
+          throw new Error(`Invite check failed (HTTP ${res.status})`);
         }
         if (!res.ok || !data.valid || !data.code) {
-          throw new Error(data.error || "Invalid or expired encrypted token");
+          throw new Error(data.error || "Invite link is invalid or expired");
         }
         resolvedCode = data.code;
       } else {
@@ -178,7 +259,10 @@ export default function JoinPage() {
       }
 
       if (!supabase) {
-        if (resolvedCode.toUpperCase() === "RAJ2026X" && secretInput === "RAJ-DEMO") {
+        if (
+          resolvedCode.toUpperCase() === "RAJ2026X" &&
+          (codeInput === "RAJGO" || codeInput === "RAJD" || codeInput === "RAJ26")
+        ) {
           sessionStorage.removeItem(PENDING_JOIN_TOKEN_KEY);
           setJoinedSuccess(true);
           confetti({ particleCount: 90, spread: 70, origin: { y: 0.6 } });
@@ -186,13 +270,11 @@ export default function JoinPage() {
           setTimeout(() => navigate("/demo"), 1500);
           return;
         }
-        throw new Error(
-          "Invalid invite credentials (or connect Supabase for live trips)."
-        );
+        throw new Error("Invalid trip code for this invite link.");
       }
 
       if (!user) {
-        toast("Please sign in first to complete your encrypted join", "info");
+        toast("Sign in quickly to save your spot in this trip", "info");
         navigate("/login", { state: { from: `${location.pathname}${location.search}` } });
         return;
       }
@@ -203,13 +285,13 @@ export default function JoinPage() {
         "join_trip_by_code",
         {
           p_code: resolvedCode,
-          p_secret: secretInput,
+          p_secret: codeInput,
           p_display_name: nameToUse,
         }
       );
       if (error || !joinedTripId) {
         throw new Error(
-          error?.message || "Invalid, expired, or unauthorized invite credentials"
+          error?.message || "Invalid trip code or expired invite link"
         );
       }
 
@@ -218,11 +300,11 @@ export default function JoinPage() {
       sessionStorage.setItem("tripsplit_active_trip_id", resolvedId);
       setJoinedSuccess(true);
       confetti({ particleCount: 95, spread: 72, origin: { y: 0.6 } });
-      toast("Verified & joined trip securely!", "success");
+      toast("Welcome to the trip!", "success");
       setTimeout(() => navigate("/trip", { state: { tripId: resolvedId } }), 1500);
     } catch (err) {
       toast(
-        err instanceof Error ? err.message : "Could not verify invite",
+        err instanceof Error ? err.message : "Could not join trip",
         "error"
       );
     } finally {
@@ -255,34 +337,35 @@ export default function JoinPage() {
 
       <main className="mx-auto flex w-full max-w-5xl flex-1 items-start px-3 py-5 sm:items-center sm:px-6 sm:py-10">
         <div className="grid w-full min-w-0 grid-cols-1 items-start gap-6 lg:grid-cols-12 lg:gap-10">
-          {/* Left security & preview column */}
+          {/* Left invite & preview column */}
           <div className="min-w-0 w-full space-y-4 lg:col-span-5">
-            <div className="inline-flex items-center gap-2 rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold uppercase tracking-wider text-emerald-800">
-              <ShieldCheck className="h-4 w-4" />
-              Two-Factor Protected Invite
+            <div className="inline-flex items-center gap-2 rounded-full bg-sky-100 px-3 py-1 text-xs font-bold uppercase tracking-wider text-brand">
+              <Sparkles className="h-4 w-4" />
+              Crew Trip Invite
             </div>
             <h1 className="text-3xl font-black tracking-tight text-ink sm:text-4xl">
-              Join a <span className="text-brand">Protected Trip</span>
+              Join Your <span className="text-brand">Travel Crew</span>
             </h1>
             <p className="text-base leading-relaxed text-muted">
-              Enter your group&apos;s encrypted invite token and the secret passcode from your trip organizer.
+              Preview the itinerary below and enter the short letter code from{" "}
+              {metaPreview.adminName ? metaPreview.adminName : "your trip organizer"} to hop in.
             </p>
             <div className="hidden space-y-3 pt-2 lg:block">
               <div className="flex items-start gap-3 rounded-xl border border-border bg-white p-3.5 shadow-sm">
-                <Lock className="mt-0.5 h-5 w-5 shrink-0 text-brand" />
+                <Eye className="mt-0.5 h-5 w-5 shrink-0 text-brand" />
                 <div>
-                  <p className="text-sm font-bold text-ink">AES-256-GCM Link Verification</p>
+                  <p className="text-sm font-bold text-ink">Instant Trip Preview</p>
                   <p className="text-xs text-muted">
-                    Links never expose internal trip IDs or secret passcodes in URLs.
+                    Check the planned route, dates, and shared crew details before joining.
                   </p>
                 </div>
               </div>
               <div className="flex items-start gap-3 rounded-xl border border-border bg-white p-3.5 shadow-sm">
-                <KeyRound className="mt-0.5 h-5 w-5 shrink-0 text-accent" />
+                <Users className="mt-0.5 h-5 w-5 shrink-0 text-accent" />
                 <div>
-                  <p className="text-sm font-bold text-ink">Separate Secret Passcode</p>
+                  <p className="text-sm font-bold text-ink">Quick 4–5 Letter Entry</p>
                   <p className="text-xs text-muted">
-                    Even if a link is forwarded, newcomers still need the organizer&apos;s passcode.
+                    No long passwords—just type the alphabetical trip code your friend shared.
                   </p>
                 </div>
               </div>
@@ -418,13 +501,7 @@ export default function JoinPage() {
                         <Button
                           type="button"
                           size="sm"
-                          onClick={() => {
-                            passcodeInputRef.current?.scrollIntoView({
-                              behavior: "smooth",
-                              block: "center",
-                            });
-                            passcodeInputRef.current?.focus();
-                          }}
+                          onClick={focusFirstCodeBox}
                           className="shrink-0"
                         >
                           Join Trip
@@ -437,66 +514,122 @@ export default function JoinPage() {
             )}
           </div>
 
-          {/* Right join form card */}
+          {/* Right OTP-style join card */}
           <div className="min-w-0 w-full lg:col-span-7">
             <Card className="min-w-0 w-full overflow-hidden p-5 shadow-md sm:p-8">
-              <h2 className="text-xl font-bold text-ink">Verify Invite &amp; Join</h2>
+              <h2 className="text-xl font-bold text-ink">Enter Your Trip Code</h2>
               <p className="mt-1 text-sm text-muted">
                 {tokenAppliedFromLink
-                  ? "Your encrypted invite token is already loaded from the invite link. Enter the secret passcode below."
-                  : "Open a shared invite link or paste your encrypted invite token and secret passcode."}
+                  ? `Invite link ready! Type the 4–5 letter code from ${
+                      metaPreview.adminName || "your organizer"
+                    } in the boxes below.`
+                  : "Paste your trip invite link and enter the 4–5 letter trip code."}
               </p>
 
               {tokenAppliedFromLink && (
-                <div className="mt-4 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm font-medium text-emerald-800">
-                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
-                  <span>Encrypted invite token applied from link</span>
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm font-medium text-emerald-800">
+                  <span className="inline-flex items-center gap-2">
+                    <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+                    <span>Invite link ready</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowManualLinkInput((s) => !s)}
+                    className="text-xs font-semibold text-emerald-700 underline-offset-2 hover:underline"
+                  >
+                    {showManualLinkInput ? "Hide link" : "Change link"}
+                  </button>
                 </div>
               )}
 
-              <form onSubmit={handleJoin} className="mt-5 space-y-4">
-                <div>
-                  <label className="mb-1.5 block text-sm font-semibold text-ink">
-                    Encrypted Invite Token (or Invite Code)
-                  </label>
-                  <Textarea
-                    required
-                    value={encryptedToken}
-                    onChange={(e) => setEncryptedToken(e.target.value)}
-                    placeholder="Paste encrypted token or full invite text..."
-                    className="min-h-[88px] font-mono text-sm"
-                  />
-                </div>
-
-                <div>
-                  <label className="mb-1.5 block text-sm font-semibold text-ink">
-                    Secret Join Passcode
-                  </label>
-                  <div className="relative">
-                    <KeyRound className="absolute left-3.5 top-3.5 h-5 w-5 text-muted" />
-                    <input
-                      ref={passcodeInputRef}
-                      type="password"
+              <form onSubmit={handleJoin} className="mt-5 space-y-5">
+                {showManualLinkInput && (
+                  <div>
+                    <label className="mb-1.5 flex items-center gap-1.5 text-sm font-semibold text-ink">
+                      <Link2 className="h-4 w-4 text-brand" />
+                      Trip Invite Link
+                    </label>
+                    <Input
                       required
-                      value={secretCode}
-                      onChange={(e) => setSecretCode(e.target.value)}
-                      placeholder="Enter secret passcode"
-                      className="flex h-12 w-full rounded-lg border border-border bg-white py-2 pl-11 pr-3 text-base text-ink placeholder:text-muted focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
+                      value={encryptedToken}
+                      onChange={(e) => setEncryptedToken(e.target.value)}
+                      placeholder="Paste shared invite link here..."
                     />
                   </div>
+                )}
+
+                <div>
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <label className="text-sm font-semibold text-ink">
+                      4–5 Letter Trip Code
+                    </label>
+                    {joinedCode.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCodeLetters(["", "", "", "", ""]);
+                          focusFirstCodeBox();
+                        }}
+                        className="text-xs font-semibold text-muted hover:text-ink"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+
+                  <div
+                    className="grid grid-cols-5 gap-2 sm:gap-3"
+                    role="group"
+                    aria-label="Trip invite code letter boxes"
+                  >
+                    {codeLetters.map((letter, idx) => (
+                      <input
+                        key={idx}
+                        ref={(el) => {
+                          codeBoxRefs.current[idx] = el;
+                        }}
+                        type="text"
+                        inputMode="text"
+                        autoCapitalize="characters"
+                        autoComplete="off"
+                        spellCheck={false}
+                        maxLength={5}
+                        aria-label={`Trip code letter ${idx + 1}`}
+                        value={letter}
+                        onChange={(e) => handleCodeBoxChange(idx, e.target.value)}
+                        onKeyDown={(e) => handleCodeBoxKeyDown(idx, e)}
+                        onPaste={(e) => {
+                          e.preventDefault();
+                          applyPastedLetters(
+                            e.clipboardData.getData("text"),
+                            idx
+                          );
+                        }}
+                        placeholder="·"
+                        className={`h-14 w-full min-w-0 rounded-xl border-2 text-center font-mono text-xl font-black uppercase tracking-wider text-ink transition focus:border-brand focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand/20 sm:h-16 sm:text-2xl ${
+                          letter
+                            ? "border-brand bg-sky-50/50"
+                            : "border-border bg-surface"
+                        }`}
+                      />
+                    ))}
+                  </div>
+                  <p className="mt-2 text-xs text-muted">
+                    Type letters A–Z one box at a time (or paste the whole code).
+                  </p>
                 </div>
 
                 {user && (
                   <div>
                     <label className="mb-1.5 block text-sm font-semibold text-ink">
-                      Your Display Name
+                      Your Name in Trip
                     </label>
                     <div className="relative">
                       <User className="absolute left-3.5 top-3.5 h-5 w-5 text-muted" />
                       <Input
                         value={displayName}
                         onChange={(e) => setDisplayName(e.target.value)}
-                        placeholder="Your name"
+                        placeholder="Your display name"
                         className="h-12 pl-11 text-base"
                       />
                     </div>
@@ -505,22 +638,21 @@ export default function JoinPage() {
 
                 <Button
                   type="submit"
-                  disabled={joining || joinedSuccess}
+                  disabled={joining || joinedSuccess || joinedCode.length < 4}
                   className="h-12 w-full rounded-xl text-base font-bold"
                 >
-                  <Lock className="h-4 w-4" />
                   {joinedSuccess
                     ? "Welcome to the crew! Redirecting..."
                     : joining
-                      ? "Decrypting & Verifying..."
-                      : "Verify & Join Trip"}
+                      ? "Checking invite..."
+                      : "Join Trip"}
                   <ArrowRight className="h-5 w-5" />
                 </Button>
               </form>
 
               {!user && supabase && (
                 <div className="mt-6 border-t border-border pt-4 text-center text-sm text-muted">
-                  Sign in first to link your account.{" "}
+                  Sign in first to save this trip to your account.{" "}
                   <Link
                     to="/login"
                     state={{ from: `${location.pathname}${location.search}` }}

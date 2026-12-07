@@ -49,10 +49,14 @@ export default async function handler(
   const destination = getQueryParam(req, "d", "Destination", 40);
   const startDate = getQueryParam(req, "s", "Upcoming", 20);
   const endDate = getQueryParam(req, "e", "Flexible", 20);
+  const inviteCode = getQueryParam(req, "c", "", 10)
+    .replace(/[^a-zA-Z0-9-]/g, "")
+    .toUpperCase();
   const wantImage = getQueryParam(req, "image", "", 4) === "1";
 
-  const title = `Join ${adminName}'s trip to ${tripName}!`;
-  const description = `${origin} → ${destination} · ${startDate} to ${endDate} · Preview itinerary & expenses and join securely with TripSplit.`;
+  const codeTag = inviteCode ? ` · Trip Code: ${inviteCode}` : "";
+  const title = `Join ${adminName}'s trip: ${tripName}!`;
+  const description = `${origin} -> ${destination} | ${startDate} to ${endDate}${codeTag} | Plan routes, split bills fairly & settle up on TripSplit.`;
 
   const hostHeader = req.headers?.host;
   const host = Array.isArray(hostHeader) ? hostHeader[0] : hostHeader || "tripsplit.app";
@@ -67,6 +71,7 @@ export default async function handler(
     d: destination,
     s: startDate,
     e: endDate,
+    ...(inviteCode ? { c: inviteCode } : {}),
   }).toString();
   const imageUrl = `${proto}://${host}/api/share-meta?${qs}`;
 
@@ -78,6 +83,7 @@ export default async function handler(
       destination,
       startDate,
       endDate,
+      inviteCode,
     });
     res.setHeader?.("Content-Type", "image/png");
     res.setHeader?.("Cache-Control", "public, max-age=300");
@@ -100,8 +106,8 @@ export default async function handler(
     <meta property="og:description" content="${escapeHtml(description)}" />
     <meta property="og:image" content="${escapeHtml(imageUrl)}" />
     <meta property="og:image:type" content="image/png" />
-    <meta property="og:image:width" content="600" />
-    <meta property="og:image:height" content="315" />
+    <meta property="og:image:width" content="800" />
+    <meta property="og:image:height" content="420" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="${escapeHtml(title)}" />
     <meta name="twitter:description" content="${escapeHtml(description)}" />

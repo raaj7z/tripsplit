@@ -75,7 +75,7 @@ export default async function handler(
         recordAuditEvent("invite_verify_fail", "Invalid or expired invite token");
         return res.status(403).json({
           valid: false,
-          error: "Encrypted invite token is invalid or expired",
+          error: "Invite link is invalid or expired",
         });
       }
       return res.status(200).json({
@@ -112,7 +112,7 @@ export default async function handler(
       } else {
         return res.status(403).json({
           valid: false,
-          error: "Encrypted invite token required for public preview",
+          error: "Valid trip invite link required for preview",
         });
       }
 

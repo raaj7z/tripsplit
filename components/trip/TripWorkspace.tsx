@@ -55,6 +55,7 @@ import {
   getInitials,
   getMemberColor,
   dismissMobileKeyboard,
+  generateRandomAlphaCode,
 } from "@/lib/utils";
 import { useCountUp } from "@/hooks/useCountUp";
 import { useOffline } from "@/hooks/useOffline";
@@ -103,6 +104,15 @@ export function TripWorkspace({
   const [issuingInvite, setIssuingInvite] = useState(false);
   const [inviteError, setInviteError] = useState<string | null>(null);
   const [newPasscode, setNewPasscode] = useState("");
+  const [savedAlphaCode, setSavedAlphaCode] = useState<string>(() => {
+    if (typeof window === "undefined") return "";
+    if (isDemoTripId(tripId)) return "RAJGO";
+    try {
+      return localStorage.getItem(`tripsplit_trip_code_${tripId}`) || "";
+    } catch {
+      return "";
+    }
+  });
   const [savingPasscode, setSavingPasscode] = useState(false);
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
   const [expandedExpenseId, setExpandedExpenseId] = useState<string | null>(null);
@@ -287,6 +297,7 @@ export function TripWorkspace({
     d: trip.destination,
     s: trip.start_date,
     e: trip.end_date,
+    ...(savedAlphaCode ? { c: savedAlphaCode } : {}),
   }).toString();
   const joinUrl =
     typeof window !== "undefined"
@@ -331,49 +342,58 @@ export function TripWorkspace({
       }
       if (!res.ok || !data.encryptedToken) {
         setInviteError(
-          data.error ||
-            "Encrypted token unavailable; showing fallback invite code."
+          data.error || "Using fallback trip invite link."
         );
         setEncryptedToken(trip.join_code);
       } else {
         setEncryptedToken(data.encryptedToken);
       }
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "Could not reach invite server";
-      setInviteError(`${msg}; showing fallback code.`);
+    } catch {
       setEncryptedToken(trip.join_code);
     } finally {
       setIssuingInvite(false);
     }
   }
 
-  async function handleRotatePasscode(e: React.FormEvent) {
-    e.preventDefault();
-    if (newPasscode.trim().length < 4) {
-      toast("Secret passcode must be at least 4 characters", "error");
+  async function saveNewAlphaCode(rawCode: string) {
+    const cleanCode = rawCode.replace(/[^a-zA-Z]/g, "").toUpperCase().slice(0, 5);
+    if (cleanCode.length < 4) {
+      toast("Trip code must be 4 or 5 letters (A–Z)", "error");
       return;
     }
     if (!supabase || isDemoTripId(tripId)) {
-      toast("Passcode rotation is saved on live Supabase trips", "info");
+      setSavedAlphaCode("RAJGO");
+      toast("Demo invite code ready: RAJGO", "info");
       return;
     }
     setSavingPasscode(true);
     try {
       const { error } = await supabase.rpc("set_trip_invite_secret", {
         p_trip_id: tripId,
-        p_secret: newPasscode.trim(),
+        p_secret: cleanCode,
       });
       if (error) throw new Error(error.message);
-      toast("Secret join passcode updated!", "success");
+      setSavedAlphaCode(cleanCode);
+      try {
+        localStorage.setItem(`tripsplit_trip_code_${tripId}`, cleanCode);
+      } catch {
+        // ignore storage quota
+      }
       setNewPasscode("");
+      toast(`New trip code saved: ${cleanCode}`, "success");
     } catch (err) {
       toast(
-        err instanceof Error ? err.message : "Could not update secret passcode",
+        err instanceof Error ? err.message : "Could not update trip code",
         "error"
       );
     } finally {
       setSavingPasscode(false);
     }
+  }
+
+  async function handleRotatePasscode(e: React.FormEvent) {
+    e.preventDefault();
+    await saveNewAlphaCode(newPasscode);
   }
 
   async function handleAddMember(e: React.FormEvent) {
@@ -625,8 +645,8 @@ export function TripWorkspace({
             {!readOnly && (
               <>
                 <Button variant="outline" size="sm" onClick={openInviteSheet}>
-                  <Lock className="h-3.5 w-3.5 text-brand" />
-                  Share Encrypted Invite
+                  <UserPlus className="h-3.5 w-3.5 text-brand" />
+                  Invite Crew
                 </Button>
                 <Link to={`/trips/${trip.id}/view`}>
                   <Button variant="ghost" size="sm" title={viewUrl}>
@@ -1407,6 +1427,11 @@ export function TripWorkspace({
           messages={messages}
           defaultSenderName={actorName}
           readOnly={effectiveReadOnly}
+          expenses={expenses}
+          stops={stops}
+          netBalances={netBalances}
+          transactions={liveTransactions}
+          totalSpend={totalSpend}
           onExpenseMutated={async (actor, evType, payload) => {
             await broadcastEvent(actor, evType, payload);
             invalidate();
@@ -1531,12 +1556,12 @@ export function TripWorkspace({
         />
       )}
 
-      {/* Encrypted Invite & Secret Passcode Sheet */}
+      {/* Invite Friends & 5-Letter Code Sheet */}
       {!readOnly && (
         <Sheet open={inviteSheetOpen} onOpenChange={setInviteSheetOpen}>
           <SheetContent
-            title="Share Encrypted Trip Invite"
-            description="Friends need both the encrypted token and your secret join passcode at /join."
+            title="Invite Friends to This Trip"
+            description="Share the trip invite link and the 4–5 letter code so friends can hop right in."
           >
             <div className="space-y-4">
               {inviteError && (
@@ -1547,17 +1572,22 @@ export function TripWorkspace({
 
               <div>
                 <label className="mb-1 block text-xs font-semibold text-ink">
-                  Shareable Join Link (Encrypted Token Pre-Applied)
+                  Trip Invite Link
                 </label>
                 <div className="flex gap-2">
-                  <Input readOnly value={joinUrl} className="font-mono text-xs" />
+                  <Input
+                    readOnly
+                    value={issuingInvite ? "Preparing invite link..." : joinUrl}
+                    className="font-mono text-xs"
+                  />
                   <Button
                     type="button"
                     variant="outline"
                     size="sm"
+                    disabled={issuingInvite}
                     onClick={async () => {
                       await navigator.clipboard.writeText(joinUrl);
-                      toast("Copied direct invite link", "success");
+                      toast("Copied trip invite link!", "success");
                     }}
                   >
                     <Copy className="h-3.5 w-3.5" />
@@ -1565,31 +1595,63 @@ export function TripWorkspace({
                 </div>
               </div>
 
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-ink">
-                  AES-256-GCM Encrypted Invite Token (7-day expiry)
-                </label>
-                <div className="rounded-lg border border-border bg-surface p-3 font-mono text-xs break-all text-ink">
-                  {issuingInvite ? "Generating encrypted token..." : encryptedToken}
+              <div className="rounded-xl border border-sky-200 bg-sky-50/50 p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 text-xs font-bold text-ink">
+                    <KeyRound className="h-3.5 w-3.5 text-brand" />
+                    5-Letter Crew Code
+                  </span>
+                  <button
+                    type="button"
+                    disabled={savingPasscode}
+                    onClick={() => void saveNewAlphaCode(generateRandomAlphaCode(5))}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-brand hover:underline disabled:opacity-50"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    {savingPasscode ? "Updating..." : "Generate New Code"}
+                  </button>
                 </div>
-                <div className="mt-2 flex flex-wrap gap-2">
+
+                {savedAlphaCode ? (
+                  <div className="mt-3 flex items-center justify-center gap-2">
+                    {savedAlphaCode.split("").map((ch, idx) => (
+                      <span
+                        key={idx}
+                        className="flex h-11 w-10 items-center justify-center rounded-xl border-2 border-brand bg-white font-mono text-lg font-black text-ink shadow-sm"
+                      >
+                        {ch}
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="mt-2 text-xs text-muted">
+                    Tap &ldquo;Generate New Code&rdquo; to display a fresh 5-letter crew code here.
+                  </p>
+                )}
+
+                <div className="mt-3 flex flex-wrap gap-2">
                   <Button
                     type="button"
                     size="sm"
-                    disabled={issuingInvite || !encryptedToken}
+                    disabled={issuingInvite}
                     onClick={async () => {
+                      const codeText = savedAlphaCode
+                        ? `\nTrip Code: ${savedAlphaCode}`
+                        : "";
                       await navigator.clipboard.writeText(
-                        `Join Trip: ${joinUrl}\nEncrypted Token: ${encryptedToken}`
+                        `Join "${trip.name}" (${trip.origin} → ${trip.destination}) on TripSplit!\n${joinUrl}${codeText}`
                       );
-                      toast("Copied full invite message!", "success");
+                      toast("Copied invite link & details!", "success");
                     }}
                   >
                     <Copy className="h-3.5 w-3.5" />
-                    Copy Invite + Token
+                    {savedAlphaCode ? "Copy Link + Code" : "Copy Invite"}
                   </Button>
                   <ShareButton
                     title={`Join ${adminCreatorName}'s trip to ${trip.name}!`}
-                    text={`${trip.origin} → ${trip.destination} (${trip.start_date} to ${trip.end_date}) — Preview & join on TripSplit (ask me for the secret passcode separately):`}
+                    text={`✈️ *${trip.name}* on TripSplit\n📍 ${trip.origin} → ${trip.destination} (${formatShortDate(trip.start_date)} – ${formatShortDate(trip.end_date)})${
+                      savedAlphaCode ? `\n🔑 Trip Code: *${savedAlphaCode}*` : ""
+                    }\n👇 Preview itinerary & join our crew:`}
                     url={joinUrl}
                     label="Share"
                   />
@@ -1598,26 +1660,31 @@ export function TripWorkspace({
 
               <form
                 onSubmit={handleRotatePasscode}
-                className="space-y-2.5 border-t border-border pt-4"
+                className="space-y-2 border-t border-border pt-3.5"
               >
-                <div className="flex items-center gap-1.5 text-xs font-bold text-ink">
-                  <KeyRound className="h-3.5 w-3.5 text-accent" />
-                  Set or Update Secret Join Passcode
-                </div>
-                <p className="text-xs text-muted">
-                  Share this secret passcode separately (e.g. WhatsApp/call) so leaked links cannot be used to join.
+                <p className="text-xs font-semibold text-muted">
+                  Or set a custom 4–5 letter code:
                 </p>
                 <div className="flex gap-2">
                   <Input
-                    type="password"
+                    type="text"
                     minLength={4}
+                    maxLength={5}
                     required
                     value={newPasscode}
-                    onChange={(e) => setNewPasscode(e.target.value)}
-                    placeholder="New secret passcode (min 4 chars)"
+                    onChange={(e) =>
+                      setNewPasscode(
+                        e.target.value
+                          .replace(/[^a-zA-Z]/g, "")
+                          .toUpperCase()
+                          .slice(0, 5)
+                      )
+                    }
+                    placeholder="e.g. GOAFN"
+                    className="font-mono font-bold uppercase tracking-widest"
                   />
                   <Button type="submit" size="sm" disabled={savingPasscode}>
-                    {savingPasscode ? "Saving..." : "Update"}
+                    {savingPasscode ? "Saving..." : "Set Code"}
                   </Button>
                 </div>
               </form>

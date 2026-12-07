@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Send, Sparkles, Undo2, Bot, Receipt, Loader2, CheckCircle2 } from "lucide-react";
-import type { Trip, TripMember, TripMessage } from "@/types";
+import type { Expense, Stop, Trip, TripMember, TripMessage } from "@/types";
 import {
   looksLikeExpenseMessage,
   parseExpenseDeterministically,
   type ParsedChatExpense,
+  type TripChatContextSnapshot,
 } from "@/lib/chat-expense-parser";
 import { convertToBase, formatMoney } from "@/lib/currency";
 import { eligibleMemberIds } from "@/lib/temporal";
@@ -22,9 +23,9 @@ import { CategoryBadge } from "@/components/expense/CategoryBadge";
 import { useToast } from "@/components/providers";
 
 const QUICK_PROMPTS = [
-  "I paid 900 for train tickets",
-  "Riya paid 1200 for dinner split between Aman and Riya",
-  "Karan spent $20 for Uber cab",
+  "I spent 500 for lunch while Riya spent 900 on cab",
+  "Who owes whom right now?",
+  "How much did Riya spend?",
 ];
 
 export function TripChatPanel({
@@ -33,6 +34,11 @@ export function TripChatPanel({
   messages,
   defaultSenderName,
   readOnly = false,
+  expenses = [],
+  stops = [],
+  netBalances = {},
+  transactions = [],
+  totalSpend = 0,
   onExpenseMutated,
 }: {
   trip: Trip;
@@ -40,6 +46,11 @@ export function TripChatPanel({
   messages: TripMessage[];
   defaultSenderName: string;
   readOnly?: boolean;
+  expenses?: Expense[];
+  stops?: Stop[];
+  netBalances?: Record<string, number>;
+  transactions?: { fromName: string; toName: string; amount: number }[];
+  totalSpend?: number;
   onExpenseMutated: (
     actorName: string,
     eventType: "expense_added" | "expense_deleted",
@@ -65,6 +76,39 @@ export function TripChatPanel({
     splitSummary?: { name: string; amount: number }[];
   } | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
+
+  const tripContext = useMemo<TripChatContextSnapshot>(() => {
+    const memberTotals: Record<string, number> = {};
+    for (const m of members) memberTotals[m.display_name] = 0;
+    for (const exp of expenses) {
+      const payer = members.find((m) => m.id === exp.paid_by);
+      if (payer) {
+        memberTotals[payer.display_name] =
+          (memberTotals[payer.display_name] ?? 0) + Number(exp.amount_in_base);
+      }
+    }
+    return {
+      tripName: trip.name,
+      origin: trip.origin,
+      destination: trip.destination,
+      currency: trip.currency,
+      budget: trip.budget,
+      totalSpend,
+      stops: stops.map((s) => s.name),
+      memberTotals,
+      netBalances: members
+        .filter((m) => !m.left_at)
+        .map((m) => ({
+          name: m.display_name,
+          net: Number((netBalances[m.id] ?? 0).toFixed(2)),
+        })),
+      transfers: transactions.map((t) => ({
+        fromName: t.fromName,
+        toName: t.toName,
+        amount: t.amount,
+      })),
+    };
+  }, [expenses, members, netBalances, stops, totalSpend, transactions, trip]);
 
   const displayMessages = useMemo(() => {
     const remainingPending = pendingUserMsgs.filter(
@@ -111,7 +155,8 @@ export function TripChatPanel({
       senderName,
       activeMembers.map((m) => m.display_name),
       trip.currency,
-      trip.end_date
+      trip.end_date,
+      tripContext
     );
     const likelyExpense = localPreview.isExpense || looksLikeExpenseMessage(content);
     const statusId = `opt-ai-${Date.now()}`;
@@ -170,6 +215,7 @@ export function TripChatPanel({
             members: activeMembers.map((m) => m.display_name),
             baseCurrency: trip.currency,
             defaultDate: trip.end_date,
+            tripContext,
           }),
         }),
       ]);
@@ -177,26 +223,37 @@ export function TripChatPanel({
       let handledExpense = false;
       if (res.ok) {
         const parsed = (await res.json()) as ParsedChatExpense;
-        if (parsed.isExpense && parsed.amount > 0) {
-          handledExpense = true;
-          const payer =
-            members.find(
-              (m) => m.display_name.toLowerCase() === parsed.paidByName.toLowerCase()
-            ) ??
-            members.find(
-              (m) => m.display_name.toLowerCase() === senderName.toLowerCase()
-            ) ??
-            members[0];
+        const itemsToLog =
+          parsed.items && parsed.items.length > 0
+            ? parsed.items
+            : parsed.isExpense && parsed.amount > 0
+              ? [parsed]
+              : [];
 
-          if (payer) {
-            const expDateObj = new Date(`${parsed.expenseDate}T12:00:00Z`);
+        if (itemsToLog.length > 0) {
+          handledExpense = true;
+          const loggedTitles: string[] = [];
+
+          for (const item of itemsToLog) {
+            const payer =
+              members.find(
+                (m) => m.display_name.toLowerCase() === item.paidByName.toLowerCase()
+              ) ??
+              members.find(
+                (m) => m.display_name.toLowerCase() === senderName.toLowerCase()
+              ) ??
+              members[0];
+
+            if (!payer) continue;
+
+            const expDateObj = new Date(`${item.expenseDate}T12:00:00Z`);
             const temporalEligible = eligibleMemberIds(members, expDateObj);
 
             let splitIds = temporalEligible;
-            if (parsed.splitAmongNames && parsed.splitAmongNames.length > 0) {
+            if (item.splitAmongNames && item.splitAmongNames.length > 0) {
               const requested = members
                 .filter((m) =>
-                  parsed.splitAmongNames!.some(
+                  item.splitAmongNames!.some(
                     (n) => n.toLowerCase() === m.display_name.toLowerCase()
                   )
                 )
@@ -207,8 +264,8 @@ export function TripChatPanel({
             if (splitIds.length === 0) splitIds = [payer.id];
 
             const fx = await convertToBase(
-              parsed.amount,
-              parsed.currency,
+              item.amount,
+              item.currency,
               trip.currency
             );
             const equalMap = computeEqualSplits(fx.amountInBase, splitIds);
@@ -229,64 +286,81 @@ export function TripChatPanel({
             setAiStatusCard({
               id: statusId,
               phase: "adding",
-              title: parsed.title,
-              detail: `Saving "${parsed.title}" paid by ${payer.display_name} across ${splitRows.length} member(s)...`,
+              title: item.title,
+              detail: `Saving "${item.title}" paid by ${payer.display_name} across ${splitRows.length} member(s)...`,
               amountText: formatMoney(fx.amountInBase, trip.currency),
               splitSummary,
             });
 
             const created = await createExpense(trip.id, {
-              title: parsed.title,
-              amount: parsed.amount,
-              currency: parsed.currency,
+              title: item.title,
+              amount: item.amount,
+              currency: item.currency,
               amount_in_base: fx.amountInBase,
-              category: parsed.category,
-              expense_date: parsed.expenseDate,
+              category: item.category,
+              expense_date: item.expenseDate,
               paid_by: payer.id,
               split_type: "equal",
               is_fixed_cost: false,
-              notes: `Logged via TripChat by ${senderName}`,
+              notes: `Logged via Crew Chat by ${senderName}`,
               splits: splitRows,
             });
 
             await sendTripMessage(trip.id, {
               senderName: "TripSplit AI",
               senderType: "ai",
-              content: `Auto-logged "${parsed.title}" (${formatMoney(fx.amountInBase, trip.currency)}) paid by ${payer.display_name} and split across ${splitRows.length} eligible member(s).`,
+              content: `Logged "${item.title}" (${formatMoney(
+                fx.amountInBase,
+                trip.currency
+              )}) paid by ${payer.display_name} and split across ${splitRows.length} eligible member(s).`,
               expenseId: created.expenseId,
               metadata: {
-                title: parsed.title,
-                amount: parsed.amount,
-                currency: parsed.currency,
+                title: item.title,
+                amount: item.amount,
+                currency: item.currency,
                 amount_in_base: fx.amountInBase,
-                category: parsed.category,
+                category: item.category,
                 paid_by_name: payer.display_name,
                 split_summary: splitSummary,
               },
             });
 
-            setAiStatusCard({
-              id: statusId,
-              phase: "done",
-              title: parsed.title,
-              detail: `Added & split "${parsed.title}" across ${splitRows.length} member(s)`,
-              amountText: formatMoney(fx.amountInBase, trip.currency),
-              splitSummary,
-            });
-
+            loggedTitles.push(item.title);
             await onExpenseMutated(payer.display_name, "expense_added", {
-              title: parsed.title,
-              amount: parsed.amount,
-              currency: parsed.currency,
+              title: item.title,
+              amount: item.amount,
+              currency: item.currency,
             });
-
-            setAiStatusCard((prev) => (prev?.id === statusId ? null : prev));
-
-            if (typeof navigator !== "undefined" && navigator.vibrate) {
-              navigator.vibrate([10, 40, 10]);
-            }
-            toast(`AI logged & split "${parsed.title}"!`, "success");
           }
+
+          if (parsed.needsClarification && parsed.reply) {
+            await sendTripMessage(trip.id, {
+              senderName: "TripSplit AI",
+              senderType: "ai",
+              content: parsed.reply,
+            });
+          }
+
+          setAiStatusCard((prev) => (prev?.id === statusId ? null : prev));
+
+          if (typeof navigator !== "undefined" && navigator.vibrate) {
+            navigator.vibrate([10, 40, 10]);
+          }
+          if (loggedTitles.length > 0) {
+            toast(
+              loggedTitles.length > 1
+                ? `AI logged ${loggedTitles.length} expenses cleanly!`
+                : `AI logged & split "${loggedTitles[0]}"!`,
+              "success"
+            );
+          }
+        } else if (parsed.reply) {
+          // Conversational AI answer (balance/spend/stops question) or clarifying follow-up prompt
+          await sendTripMessage(trip.id, {
+            senderName: "TripSplit AI",
+            senderType: "ai",
+            content: parsed.reply,
+          });
         }
       }
       if (!handledExpense) {
@@ -318,10 +392,10 @@ export function TripChatPanel({
           </div>
           <div>
             <h2 className="text-sm font-bold text-ink">
-              Group Trip Chat &amp; AI Bill Splitter
+              Crew Chat Room &amp; AI Copilot
             </h2>
             <p className="text-xs text-muted">
-              Mention any payment in chat — AI extracts it &amp; deterministic math splits it
+              Chat casually with the crew, ask balance questions, or log multi-person expenses
             </p>
           </div>
         </div>

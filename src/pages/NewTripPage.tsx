@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { ArrowLeft, Lock, Repeat } from "lucide-react";
+import { ArrowLeft, Lock, RefreshCw, Repeat } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { SUPPORTED_CURRENCIES } from "@/lib/currency";
+import { generateRandomAlphaCode } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Card, Input } from "@/components/ui/primitives";
 import { useAuth, useToast } from "@/components/providers";
@@ -54,7 +55,9 @@ export default function NewTripPage() {
   const [endDate, setEndDate] = useState("2026-12-14");
   const [currency, setCurrency] = useState("INR");
   const [budget, setBudget] = useState("");
-  const [secretPasscode, setSecretPasscode] = useState("");
+  const [tripInviteCode, setTripInviteCode] = useState(() =>
+    generateRandomAlphaCode(5)
+  );
   const [saving, setSaving] = useState(false);
   const [templateInfo, setTemplateInfo] = useState<{
     sourceName: string;
@@ -133,8 +136,9 @@ export default function NewTripPage() {
       toast("End date must be on or after start date", "error");
       return;
     }
-    if (secretPasscode.trim().length < 4) {
-      toast("Set a secret join passcode of at least 4 characters", "error");
+    const cleanInviteCode = tripInviteCode.replace(/[^a-zA-Z]/g, "").toUpperCase();
+    if (cleanInviteCode.length < 4 || cleanInviteCode.length > 5) {
+      toast("Trip invite code must be 4 or 5 letters (A–Z)", "error");
       return;
     }
     if (!supabase || !user) {
@@ -177,8 +181,13 @@ export default function NewTripPage() {
 
       await supabase.rpc("set_trip_invite_secret", {
         p_trip_id: trip.id,
-        p_secret: secretPasscode.trim(),
+        p_secret: cleanInviteCode,
       });
+      try {
+        localStorage.setItem(`tripsplit_trip_code_${trip.id}`, cleanInviteCode);
+      } catch {
+        // ignore storage quota
+      }
 
       if (templateInfo && templateInfo.stops.length > 0) {
         const { error: stopsErr } = await supabase.from("stops").insert(
@@ -233,7 +242,7 @@ export default function NewTripPage() {
       }
 
       sessionStorage.setItem("tripsplit_active_trip_id", trip.id);
-      toast("Trip created with encrypted invite protection!", "success");
+      toast(`Trip ready! Share code: ${cleanInviteCode}`, "success");
       navigate("/trip", { state: { tripId: trip.id } });
     } catch (err) {
       toast(err instanceof Error ? err.message : "Could not create trip", "error");
@@ -262,15 +271,14 @@ export default function NewTripPage() {
           </h1>
           <p className="mt-1.5 text-sm text-muted">
             Anonymous trip creation is disabled. Sign in to create your own trip,
-            or join an existing trip using an encrypted invite token and secret
-            passcode.
+            or join a friend&apos;s trip with an invite link and 4–5 letter code.
           </p>
           <div className="mt-5 flex flex-wrap justify-center gap-2.5">
             <Link to="/login" state={{ from: "/new-trip" }}>
               <Button>Sign In</Button>
             </Link>
             <Link to="/join">
-              <Button variant="outline">Join with Encrypted Invite</Button>
+              <Button variant="outline">Join a Trip</Button>
             </Link>
           </div>
         </Card>
@@ -295,8 +303,7 @@ export default function NewTripPage() {
           Plan a New Group Trip
         </h1>
         <p className="mt-1 text-sm text-muted">
-          Set your origin, destination, dates, currency, and a secret join
-          passcode so only authorized friends can join.
+          Set your route, dates, currency, and a quick 5-letter crew code to share with friends.
         </p>
 
         {templateInfo && (
@@ -406,21 +413,39 @@ export default function NewTripPage() {
           </div>
 
           <div>
-            <label className="mb-1.5 block text-xs font-semibold text-ink">
-              Secret Join Passcode (Required for Invite Security)
-            </label>
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <label className="text-xs font-semibold text-ink">
+                Crew Join Code (4–5 Letters)
+              </label>
+              <button
+                type="button"
+                onClick={() => setTripInviteCode(generateRandomAlphaCode(5))}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-brand hover:underline"
+              >
+                <RefreshCw className="h-3 w-3" />
+                Shuffle Code
+              </button>
+            </div>
             <Input
-              type="password"
               required
               minLength={4}
-              value={secretPasscode}
-              onChange={(e) => setSecretPasscode(e.target.value)}
-              placeholder="Min 4 characters — share separately with your group"
+              maxLength={5}
+              value={tripInviteCode}
+              onChange={(e) =>
+                setTripInviteCode(
+                  e.target.value.replace(/[^a-zA-Z]/g, "").toUpperCase().slice(0, 5)
+                )
+              }
+              placeholder="e.g. KMPWX"
+              className="text-center font-mono text-lg font-black uppercase tracking-[0.4em]"
             />
+            <p className="mt-1 text-[11px] text-muted">
+              Auto-generated alphabetical code — share it alongside your invite link so friends can hop right in.
+            </p>
           </div>
 
           <Button type="submit" disabled={saving} className="w-full" size="lg">
-            {saving ? "Creating Trip..." : "Create Trip & Generate Encrypted Invite"}
+            {saving ? "Creating Trip..." : "Create Trip & Get Invite Link"}
           </Button>
         </form>
       </Card>

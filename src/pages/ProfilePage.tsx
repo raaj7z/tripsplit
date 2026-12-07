@@ -558,7 +558,7 @@ export default function ProfilePage() {
             </h2>
             {summary.joinedTrips.length === 0 ? (
               <p className="mt-2 text-xs text-muted">
-                Trips you join via encrypted invite will appear here.
+                Trips you join via an invite link will appear here.
               </p>
             ) : (
               <div className="mt-3 space-y-2">

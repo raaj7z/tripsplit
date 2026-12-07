@@ -9,6 +9,7 @@ import { createInitialDemoBundle } from "../lib/demo-data";
 import { parseExpenseDeterministically } from "../lib/chat-expense-parser";
 import { decryptInvitePayload, encryptInvitePayload } from "../lib/invite-crypto";
 import { renderShareOgPng } from "../lib/og-png";
+import { generateRandomAlphaCode } from "../lib/utils";
 import {
   checkAdminRateLimit,
   checkOtpAttemptAllowed,
@@ -270,4 +271,55 @@ test("Open Graph: renderShareOgPng produces a valid PNG header and non-empty ima
   assert.equal(buf[2], 0x4e);
   assert.equal(buf[3], 0x47);
   assert.equal(buf.length > 500, true);
+});
+
+test("Invite UX: generateRandomAlphaCode produces 4-5 uppercase alphabetical letters", () => {
+  const code5 = generateRandomAlphaCode(5);
+  const code4 = generateRandomAlphaCode(4);
+  assert.match(code5, /^[A-Z]{5}$/);
+  assert.match(code4, /^[A-Z]{4}$/);
+});
+
+test("TripChat AI Copilot: parses multi-person expenses cleanly, answers trip questions, and stays quiet on casual chat", () => {
+  const multi = parseExpenseDeterministically(
+    "I spent 500 while Riya spent 900",
+    "Aman",
+    ["Aman", "Riya", "Karan"],
+    "INR",
+    "2026-12-04"
+  );
+  assert.equal(multi.isExpense, true);
+  assert.equal(multi.items?.length, 2);
+  assert.equal(multi.items?.[0].paidByName, "Aman");
+  assert.equal(multi.items?.[0].amount, 500);
+  assert.equal(multi.items?.[0].title.toLowerCase().includes("while"), false);
+  assert.equal(multi.items?.[1].paidByName, "Riya");
+  assert.equal(multi.items?.[1].amount, 900);
+  assert.equal(multi.needsClarification, true);
+
+  const q = parseExpenseDeterministically(
+    "Who owes whom right now?",
+    "Aman",
+    ["Aman", "Riya"],
+    "INR",
+    "2026-12-04",
+    {
+      currency: "INR",
+      transfers: [{ fromName: "Riya", toName: "Aman", amount: 200 }],
+    }
+  );
+  assert.equal(q.isExpense, false);
+  assert.equal(q.isQuestion, true);
+  assert.equal(q.reply.includes("Riya"), true);
+  assert.equal(q.reply.includes("200"), true);
+
+  const casual = parseExpenseDeterministically(
+    "Hey guys what time are we leaving tomorrow morning?",
+    "Aman",
+    ["Aman", "Riya"],
+    "INR",
+    "2026-12-04"
+  );
+  assert.equal(casual.isExpense, false);
+  assert.equal(casual.reply, "");
 });

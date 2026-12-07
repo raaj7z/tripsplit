@@ -1,6 +1,6 @@
 import zlib from "node:zlib";
 
-// Compact 5x7 pixel font for crisp zero-dependency PNG Open Graph cards
+// Crisp 5x7 pixel font supporting full ASCII + punctuation
 const FONT_5X7: Record<string, string[]> = {
   A: ["01110", "10001", "10001", "11111", "10001", "10001", "10001"],
   B: ["11110", "10001", "10001", "11110", "10001", "10001", "11110"],
@@ -80,43 +80,27 @@ function makeChunk(type: string, data: Buffer): Buffer {
   return Buffer.concat([len, typeBuf, data, crcBuf]);
 }
 
-function drawText(
+function blendPixel(
   rgba: Uint8Array,
   width: number,
   height: number,
-  rawText: string,
-  startX: number,
-  startY: number,
-  scale: number,
-  color: [number, number, number, number]
+  px: number,
+  py: number,
+  r: number,
+  g: number,
+  b: number,
+  alpha: number
 ) {
-  const upper = rawText.replace(/→/g, "->").toUpperCase();
-  let cx = startX;
-  for (const ch of upper) {
-    const glyph = FONT_5X7[ch] ?? FONT_5X7[" "];
-    for (let r = 0; r < 7; r += 1) {
-      const row = glyph[r];
-      for (let c = 0; c < 5; c += 1) {
-        if (row[c] !== "1") continue;
-        for (let sy = 0; sy < scale; sy += 1) {
-          for (let sx = 0; sx < scale; sx += 1) {
-            const px = cx + c * scale + sx;
-            const py = startY + r * scale + sy;
-            if (px < 0 || py < 0 || px >= width || py >= height) continue;
-            const idx = (py * width + px) * 4;
-            rgba[idx] = color[0];
-            rgba[idx + 1] = color[1];
-            rgba[idx + 2] = color[2];
-            rgba[idx + 3] = color[3];
-          }
-        }
-      }
-    }
-    cx += 6 * scale;
-  }
+  if (px < 0 || py < 0 || px >= width || py >= height || alpha <= 0) return;
+  const idx = (py * width + px) * 4;
+  const a = Math.min(1, Math.max(0, alpha));
+  rgba[idx] = Math.round(rgba[idx] * (1 - a) + r * a);
+  rgba[idx + 1] = Math.round(rgba[idx + 1] * (1 - a) + g * a);
+  rgba[idx + 2] = Math.round(rgba[idx + 2] * (1 - a) + b * a);
+  rgba[idx + 3] = 255;
 }
 
-function fillRect(
+function fillRoundedRect(
   rgba: Uint8Array,
   width: number,
   height: number,
@@ -124,23 +108,100 @@ function fillRect(
   y: number,
   w: number,
   h: number,
-  color: [number, number, number]
+  radius: number,
+  color: [number, number, number],
+  alpha = 1
 ) {
-  const xEnd = Math.min(width, x + w);
-  const yEnd = Math.min(height, y + h);
-  for (let py = Math.max(0, y); py < yEnd; py += 1) {
-    for (let px = Math.max(0, x); px < xEnd; px += 1) {
-      const idx = (py * width + px) * 4;
-      rgba[idx] = color[0];
-      rgba[idx + 1] = color[1];
-      rgba[idx + 2] = color[2];
-      rgba[idx + 3] = 255;
+  const xEnd = Math.min(width, Math.ceil(x + w));
+  const yEnd = Math.min(height, Math.ceil(y + h));
+  const rad = Math.min(radius, w / 2, h / 2);
+
+  for (let py = Math.max(0, Math.floor(y)); py < yEnd; py += 1) {
+    for (let px = Math.max(0, Math.floor(x)); px < xEnd; px += 1) {
+      let dx = 0;
+      let dy = 0;
+      if (px < x + rad) dx = x + rad - px;
+      else if (px > x + w - rad - 1) dx = px - (x + w - rad - 1);
+      if (py < y + rad) dy = y + rad - py;
+      else if (py > y + h - rad - 1) dy = py - (y + h - rad - 1);
+
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist <= rad + 0.65) {
+        const edgeAlpha = dist <= rad - 0.35 ? 1 : Math.max(0, rad + 0.65 - dist);
+        blendPixel(rgba, width, height, px, py, color[0], color[1], color[2], alpha * edgeAlpha);
+      }
     }
   }
 }
 
+function drawCircle(
+  rgba: Uint8Array,
+  width: number,
+  height: number,
+  cx: number,
+  cy: number,
+  r: number,
+  color: [number, number, number],
+  alpha = 1
+) {
+  const x0 = Math.max(0, Math.floor(cx - r - 1));
+  const x1 = Math.min(width, Math.ceil(cx + r + 1));
+  const y0 = Math.max(0, Math.floor(cy - r - 1));
+  const y1 = Math.min(height, Math.ceil(cy + r + 1));
+  for (let py = y0; py < y1; py += 1) {
+    for (let px = x0; px < x1; px += 1) {
+      const dist = Math.hypot(px - cx, py - cy);
+      if (dist <= r + 0.8) {
+        const edge = dist <= r - 0.5 ? 1 : Math.max(0, r + 0.8 - dist);
+        blendPixel(rgba, width, height, px, py, color[0], color[1], color[2], alpha * edge);
+      }
+    }
+  }
+}
+
+function drawSmoothText(
+  rgba: Uint8Array,
+  width: number,
+  height: number,
+  rawText: string,
+  startX: number,
+  startY: number,
+  scale: number,
+  color: [number, number, number],
+  letterSpacing = 1
+) {
+  const upper = rawText.replace(/→/g, "->").replace(/–/g, "-").toUpperCase();
+  let cx = startX;
+  for (const ch of upper) {
+    const glyph = FONT_5X7[ch] ?? FONT_5X7[" "];
+    // Soft shadow + smooth rounded dot matrix strokes
+    for (let r = 0; r < 7; r += 1) {
+      const row = glyph[r];
+      for (let c = 0; c < 5; c += 1) {
+        if (row[c] !== "1") continue;
+        const bx = cx + c * scale;
+        const by = startY + r * scale;
+        fillRoundedRect(
+          rgba,
+          width,
+          height,
+          bx,
+          by,
+          scale,
+          scale,
+          Math.max(0.6, scale * 0.28),
+          color,
+          1
+        );
+      }
+    }
+    cx += (5 + letterSpacing) * scale;
+  }
+}
+
 /**
- * Generates a crisp 600x315 PNG Open Graph preview image for WhatsApp, Slack, and Discord.
+ * Generates a decorated 800x420 PNG travel invite boarding-pass card
+ * with anti-aliased geometry and optional 4-5 letter invite code badge.
  */
 export function renderShareOgPng(params: {
   tripName: string;
@@ -149,20 +210,21 @@ export function renderShareOgPng(params: {
   destination: string;
   startDate: string;
   endDate: string;
+  inviteCode?: string;
 }): Buffer {
-  const width = 600;
-  const height = 315;
+  const width = 800;
+  const height = 420;
   const rgba = new Uint8Array(width * height * 4);
 
-  // Diagonal slate-to-sky gradient background
+  // Rich ocean-indigo gradient background
   for (let y = 0; y < height; y += 1) {
     const ty = y / height;
     for (let x = 0; x < width; x += 1) {
       const tx = x / width;
-      const t = (tx + ty) * 0.5;
-      const r = Math.round(15 + (14 - 15) * t);
-      const g = Math.round(23 + (165 - 23) * t);
-      const b = Math.round(42 + (233 - 42) * t);
+      const t = tx * 0.65 + ty * 0.35;
+      const r = Math.round(11 + (14 - 11) * t);
+      const g = Math.round(25 + (145 - 25) * t);
+      const b = Math.round(54 + (216 - 54) * t);
       const idx = (y * width + x) * 4;
       rgba[idx] = r;
       rgba[idx + 1] = g;
@@ -171,31 +233,108 @@ export function renderShareOgPng(params: {
     }
   }
 
-  // Subtle card panel border & fill
-  fillRect(rgba, width, height, 28, 26, 544, 263, [15, 36, 62]);
-  fillRect(rgba, width, height, 32, 30, 536, 255, [19, 46, 79]);
+  // Warm sunset aura circle in top-right
+  drawCircle(rgba, width, height, 720, 70, 145, [249, 115, 22], 0.22);
+  drawCircle(rgba, width, height, 110, 380, 120, [56, 189, 248], 0.16);
 
-  // Brand square TS + label
-  fillRect(rgba, width, height, 52, 48, 34, 34, [14, 165, 233]);
-  drawText(rgba, width, height, "TS", 57, 58, 2, [255, 255, 255, 255]);
-  drawText(rgba, width, height, "TRIPSPLIT INVITE", 98, 58, 2, [186, 230, 253, 255]);
+  // Outer boarding-pass frame + subtle border glow
+  fillRoundedRect(rgba, width, height, 34, 30, 732, 360, 26, [255, 255, 255], 0.16);
+  fillRoundedRect(rgba, width, height, 36, 32, 728, 356, 24, [15, 29, 52], 0.94);
 
-  // Headline & trip details
-  const titleLine = `JOIN ${params.adminName.slice(0, 14)}'S TRIP`;
-  const tripLine = params.tripName.slice(0, 24);
-  const routeLine = `${params.origin.slice(0, 14)} -> ${params.destination.slice(0, 14)}`;
-  const dateLine = `${params.startDate} TO ${params.endDate}`;
+  // Top brand badge & tag
+  fillRoundedRect(rgba, width, height, 62, 56, 46, 46, 12, [14, 165, 233], 1);
+  drawSmoothText(rgba, width, height, "TS", 69, 68, 3, [255, 255, 255], 1);
+  drawSmoothText(rgba, width, height, "TRIPSPLIT CREW INVITE", 124, 62, 2.2, [125, 211, 252], 1.2);
+  drawSmoothText(
+    rgba,
+    width,
+    height,
+    `HOSTED BY ${params.adminName.slice(0, 18)}`,
+    124,
+    84,
+    2,
+    [203, 213, 225],
+    1
+  );
 
-  drawText(rgba, width, height, titleLine, 52, 102, 2, [125, 211, 252, 255]);
-  drawText(rgba, width, height, tripLine, 52, 128, 3, [255, 255, 255, 255]);
-  drawText(rgba, width, height, routeLine, 52, 168, 2, [224, 242, 254, 255]);
-  drawText(rgba, width, height, dateLine, 52, 194, 2, [148, 163, 184, 255]);
+  // Hero trip title
+  drawSmoothText(
+    rgba,
+    width,
+    height,
+    params.tripName.slice(0, 26),
+    62,
+    132,
+    4,
+    [255, 255, 255],
+    1.1
+  );
 
-  // Accent CTA pill
-  fillRect(rgba, width, height, 52, 228, 236, 36, [249, 115, 22]);
-  drawText(rgba, width, height, "PREVIEW & JOIN TRIP", 66, 239, 2, [255, 255, 255, 255]);
+  // Decorated route panel with orange & sky waypoints + dashed connector
+  fillRoundedRect(rgba, width, height, 62, 188, 676, 86, 16, [30, 58, 95], 0.85);
+  drawCircle(rgba, width, height, 86, 222, 7, [249, 115, 22], 1);
+  for (let dx = 104; dx <= 670; dx += 18) {
+    fillRoundedRect(rgba, width, height, dx, 221, 9, 2, 1, [125, 211, 252], 0.45);
+  }
+  drawCircle(rgba, width, height, 712, 222, 7, [34, 197, 94], 1);
 
-  // Encode raw RGBA scanlines with filter byte 0 per row
+  drawSmoothText(
+    rgba,
+    width,
+    height,
+    `${params.origin.slice(0, 14)} -> ${params.destination.slice(0, 14)}`,
+    108,
+    208,
+    2.6,
+    [240, 249, 255],
+    1
+  );
+  drawSmoothText(
+    rgba,
+    width,
+    height,
+    `${params.startDate} TO ${params.endDate}`,
+    108,
+    244,
+    2,
+    [148, 163, 184],
+    1
+  );
+
+  // Bottom bar: CTA pill + optional 5-letter crew code pill
+  fillRoundedRect(rgba, width, height, 62, 304, 290, 52, 14, [249, 115, 22], 1);
+  drawSmoothText(rgba, width, height, "PREVIEW & JOIN TRIP", 84, 321, 2.3, [255, 255, 255], 1);
+
+  const cleanCode = (params.inviteCode || "").replace(/[^a-zA-Z0-9-]/g, "").toUpperCase().slice(0, 8);
+  if (cleanCode.length >= 4) {
+    fillRoundedRect(rgba, width, height, 376, 304, 362, 52, 14, [14, 165, 233], 0.25);
+    fillRoundedRect(rgba, width, height, 378, 306, 358, 48, 12, [12, 74, 110], 0.9);
+    drawSmoothText(
+      rgba,
+      width,
+      height,
+      `TRIP CODE: ${cleanCode}`,
+      404,
+      321,
+      2.3,
+      [253, 224, 71],
+      1.3
+    );
+  } else {
+    drawSmoothText(
+      rgba,
+      width,
+      height,
+      "PLAN STOPS · SPLIT FAIRLY",
+      382,
+      321,
+      2.2,
+      [186, 230, 253],
+      1
+    );
+  }
+
+  // Encode RGBA scanlines
   const stride = width * 4;
   const raw = Buffer.alloc((stride + 1) * height);
   for (let y = 0; y < height; y += 1) {
@@ -207,8 +346,8 @@ export function renderShareOgPng(params: {
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(width, 0);
   ihdr.writeUInt32BE(height, 4);
-  ihdr[8] = 8; // bit depth
-  ihdr[9] = 6; // RGBA
+  ihdr[8] = 8;
+  ihdr[9] = 6;
   ihdr[10] = 0;
   ihdr[11] = 0;
   ihdr[12] = 0;

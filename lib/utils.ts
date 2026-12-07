@@ -159,3 +159,18 @@ export function dismissMobileKeyboard(): void {
     active.blur();
   }
 }
+
+const ALPHA_INVITE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+
+/**
+ * Generates an easy-to-read 4 or 5 letter alphabetical invite code (A-Z).
+ */
+export function generateRandomAlphaCode(length = 5): string {
+  const safeLen = Math.min(6, Math.max(4, length));
+  let out = "";
+  for (let i = 0; i < safeLen; i += 1) {
+    const idx = Math.floor(Math.random() * ALPHA_INVITE_CHARS.length);
+    out += ALPHA_INVITE_CHARS[idx];
+  }
+  return out;
+}

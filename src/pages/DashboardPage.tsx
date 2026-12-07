@@ -96,8 +96,8 @@ export default function DashboardPage() {
             No trips in your account yet
           </h2>
           <p className="mt-1 max-w-sm text-sm text-muted">
-            Create your first group trip or join an existing trip using an
-            encrypted invite token and secret passcode.
+            Create your first group trip or hop into an existing crew with a
+            shared invite link and 5-letter trip code.
           </p>
           <div className="mt-5 flex flex-wrap justify-center gap-2.5">
             <Link to="/new-trip">
