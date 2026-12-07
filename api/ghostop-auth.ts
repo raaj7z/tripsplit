@@ -56,20 +56,24 @@ interface GhostOpReq {
 const DEV_GHOST_FALLBACK = "ghostop-local-dev";
 let serverDemoEnabled = true;
 
+function cleanEnv(val: string | undefined): string {
+  return (val || "").trim().replace(/^["']|["']$/g, "");
+}
+
 function getServiceRoleKey(): string {
   return (
-    process.env.SUPABASE_SERVICE_ROLE_KEY ||
-    process.env.SUPABASE_SECRET_KEY ||
-    process.env.SUPABASE_SERVICE_KEY ||
-    ""
-  ).trim();
+    cleanEnv(process.env.SUPABASE_SERVICE_ROLE_KEY) ||
+    cleanEnv(process.env.SUPABASE_SECRET_KEY) ||
+    cleanEnv(process.env.SUPABASE_SERVICE_KEY) ||
+    cleanEnv(process.env.SUPABASE_SERVICE_ROLE)
+  );
 }
 
 function getSupabaseAdmin() {
   const url =
-    process.env.NEXT_PUBLIC_SUPABASE_URL ||
-    process.env.VITE_SUPABASE_URL ||
-    process.env.SUPABASE_URL;
+    cleanEnv(process.env.NEXT_PUBLIC_SUPABASE_URL) ||
+    cleanEnv(process.env.VITE_SUPABASE_URL) ||
+    cleanEnv(process.env.SUPABASE_URL);
   const serviceKey = getServiceRoleKey();
   if (!url || !serviceKey) return null;
   return createClient(url, serviceKey, {
@@ -196,15 +200,29 @@ export default async function handler(
   }
 
   if (body.action === "health") {
+    const supaUrl =
+      cleanEnv(process.env.NEXT_PUBLIC_SUPABASE_URL) ||
+      cleanEnv(process.env.VITE_SUPABASE_URL);
+    const supaPub =
+      cleanEnv(process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY) ||
+      cleanEnv(process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY);
+    const anyAiKey = Boolean(
+      cleanEnv(process.env.ANTHROPIC_API_KEY) ||
+        cleanEnv(process.env.GEMINI_API_KEY) ||
+        cleanEnv(process.env.GROQ_API_KEY) ||
+        cleanEnv(process.env.OPENROUTER_API_KEY) ||
+        cleanEnv(process.env.AI_API_KEY)
+    );
+    const serviceRole = Boolean(getServiceRoleKey());
     return res.status(200).json({
-      supabaseConfigured: Boolean(
-        process.env.NEXT_PUBLIC_SUPABASE_URL &&
-          (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-            process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY)
+      supabaseConfigured: Boolean(supaUrl && supaPub),
+      serviceRoleConfigured: serviceRole,
+      anthropicConfigured: anyAiKey || getPublicAiSettings().provider === "deterministic",
+      externalAiKeyConfigured: anyAiKey,
+      inviteSecretConfigured: Boolean(
+        cleanEnv(process.env.INVITE_TOKEN_SECRET) || serviceRole || supaUrl
       ),
-      serviceRoleConfigured: Boolean(getServiceRoleKey()),
-      anthropicConfigured: Boolean(process.env.ANTHROPIC_API_KEY),
-      inviteSecretConfigured: Boolean(process.env.INVITE_TOKEN_SECRET),
+      customInviteSecretConfigured: Boolean(cleanEnv(process.env.INVITE_TOKEN_SECRET)),
       ghostopPasswordConfigured: Boolean(configuredPass),
       demoEnabled: serverDemoEnabled,
       environment: process.env.VERCEL_ENV || process.env.NODE_ENV || "development",
@@ -379,7 +397,13 @@ export default async function handler(
       supaAdmin.from("trip_members").select("trip_id, display_name, role, left_at"),
       supaAdmin.from("expenses").select("trip_id, amount_in_base"),
     ]);
-    if (tripsRes.error) return res.status(500).json({ error: tripsRes.error.message });
+    if (tripsRes.error) {
+      return res.status(200).json({
+        requiresServiceRole: false,
+        trips: [],
+        permissionError: tripsRes.error.message,
+      });
+    }
 
     const allMembers = (membersRes.data ?? []) as {
       trip_id: string;

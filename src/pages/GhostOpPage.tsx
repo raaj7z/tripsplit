@@ -50,7 +50,9 @@ interface HealthPayload {
   supabaseConfigured: boolean;
   serviceRoleConfigured: boolean;
   anthropicConfigured: boolean;
+  externalAiKeyConfigured?: boolean;
   inviteSecretConfigured: boolean;
+  customInviteSecretConfigured?: boolean;
   ghostopPasswordConfigured: boolean;
   environment: string;
   aiSettings: {
@@ -194,6 +196,7 @@ export default function GhostOpPage() {
 
   // Trips directory state
   const [requiresServiceRoleTrips, setRequiresServiceRoleTrips] = useState(false);
+  const [tripsPermissionError, setTripsPermissionError] = useState<string | null>(null);
   const [trips, setTrips] = useState<AdminTripRow[]>([]);
   const [tripSearch, setTripSearch] = useState("");
   const [tripFilter, setTripFilter] = useState<"all" | "active" | "closed">("all");
@@ -262,32 +265,76 @@ export default function GhostOpPage() {
       const activeToken = tokenOverride ?? sessionToken;
       if (!activeToken) return;
       setLoadingData(true);
+      setTripsPermissionError(null);
       try {
-        const [healthRes, usersRes, tripsRes, auditRes] = await Promise.all([
-          postAdmin<HealthPayload>({ action: "health" }, activeToken),
-          postAdmin<{ requiresServiceRole?: boolean; users: AdminUserRow[] }>(
-            { action: "list-users" },
-            activeToken
-          ),
-          postAdmin<{ requiresServiceRole?: boolean; trips: AdminTripRow[] }>(
-            { action: "list-trips" },
-            activeToken
-          ),
-          postAdmin<{ events: SecurityAuditEvent[] }>({ action: "audit" }, activeToken),
-        ]);
+        const [healthSettled, usersSettled, tripsSettled, auditSettled] =
+          await Promise.allSettled([
+            postAdmin<HealthPayload>({ action: "health" }, activeToken),
+            postAdmin<{ requiresServiceRole?: boolean; users: AdminUserRow[] }>(
+              { action: "list-users" },
+              activeToken
+            ),
+            postAdmin<{
+              requiresServiceRole?: boolean;
+              trips: AdminTripRow[];
+              permissionError?: string;
+            }>({ action: "list-trips" }, activeToken),
+            postAdmin<{ events: SecurityAuditEvent[] }>(
+              { action: "audit" },
+              activeToken
+            ),
+          ]);
 
-        setHealth(healthRes);
-        setAiEnabled(healthRes.aiSettings.aiChatEnabled);
-        setAiProvider(healthRes.aiSettings.provider);
-        setAiModel(healthRes.aiSettings.model);
+        const errors: string[] = [];
 
-        setRequiresServiceRoleUsers(Boolean(usersRes.requiresServiceRole));
-        setUsers(usersRes.users || []);
+        if (healthSettled.status === "fulfilled") {
+          const h = healthSettled.value;
+          setHealth(h);
+          setAiEnabled(h.aiSettings.aiChatEnabled);
+          setAiProvider(h.aiSettings.provider);
+          setAiModel(h.aiSettings.model);
+        } else {
+          errors.push(
+            healthSettled.reason instanceof Error
+              ? healthSettled.reason.message
+              : "Health check failed"
+          );
+        }
 
-        setRequiresServiceRoleTrips(Boolean(tripsRes.requiresServiceRole));
-        setTrips(tripsRes.trips || []);
+        if (usersSettled.status === "fulfilled") {
+          setRequiresServiceRoleUsers(Boolean(usersSettled.value.requiresServiceRole));
+          setUsers(usersSettled.value.users || []);
+        } else {
+          errors.push(
+            usersSettled.reason instanceof Error
+              ? usersSettled.reason.message
+              : "Users directory check failed"
+          );
+        }
 
-        setAuditEvents(auditRes.events || []);
+        if (tripsSettled.status === "fulfilled") {
+          setRequiresServiceRoleTrips(Boolean(tripsSettled.value.requiresServiceRole));
+          setTrips(tripsSettled.value.trips || []);
+          if (tripsSettled.value.permissionError) {
+            setTripsPermissionError(tripsSettled.value.permissionError);
+            errors.push(`Trips table: ${tripsSettled.value.permissionError}`);
+          }
+        } else {
+          const reason =
+            tripsSettled.reason instanceof Error
+              ? tripsSettled.reason.message
+              : "Trips check failed";
+          setTripsPermissionError(reason);
+          errors.push(reason);
+        }
+
+        if (auditSettled.status === "fulfilled") {
+          setAuditEvents(auditSettled.value.events || []);
+        }
+
+        if (errors.length > 0) {
+          notify("warn", errors.join(" · "));
+        }
       } catch (err) {
         notify("err", err instanceof Error ? err.message : "Failed to load console data");
       } finally {
@@ -1432,8 +1479,22 @@ export default function GhostOpPage() {
           <div className="space-y-6">
             {requiresServiceRoleTrips && (
               <div className="rounded-2xl border border-amber-500/35 bg-amber-500/10 p-4 text-xs text-amber-200">
-                Add <code className="font-mono">SUPABASE_SERVICE_ROLE_KEY</code> in environment
-                variables to list, close, reopen, or delete all live Supabase trips globally.
+                Add <code className="font-mono">SUPABASE_SERVICE_ROLE_KEY</code> (or{" "}
+                <code className="font-mono">SUPABASE_SECRET_KEY</code>) in Vercel environment
+                variables and trigger a redeploy to list, close, reopen, or delete all live trips.
+              </div>
+            )}
+
+            {tripsPermissionError && (
+              <div className="rounded-2xl border border-rose-500/35 bg-rose-500/10 p-4 text-xs text-rose-200">
+                <p className="font-bold text-rose-100">
+                  Supabase Postgres Error: {tripsPermissionError}
+                </p>
+                <p className="mt-1 text-rose-200/90">
+                  Run <code className="font-mono">supabase/migrations/003_fix_rls_and_admin.sql</code>{" "}
+                  in your Supabase SQL Editor to grant <code className="font-mono">service_role</code>{" "}
+                  full table access, and make sure your server key is added in Vercel (then redeploy).
+                </p>
               </div>
             )}
 
@@ -1766,7 +1827,7 @@ export default function GhostOpPage() {
                   ok: Boolean(health?.supabaseConfigured),
                 },
                 {
-                  label: "Service Role Key",
+                  label: "Service / Secret Key",
                   ok: Boolean(health?.serviceRoleConfigured),
                 },
                 {
@@ -1778,7 +1839,7 @@ export default function GhostOpPage() {
                   ok: Boolean(health?.ghostopPasswordConfigured),
                 },
                 {
-                  label: "Anthropic Env",
+                  label: "AI Engine / Key",
                   ok: Boolean(health?.anthropicConfigured),
                 },
               ].map((item) => (

@@ -76,3 +76,9 @@ GRANT EXECUTE ON FUNCTION
   public.is_active_trip_member(uuid),
   public.is_trip_admin(uuid)
 TO authenticated;
+
+-- Ensure backend service_role / sb_secret_ admin operations can manage all public tables cleanly
+GRANT USAGE ON SCHEMA public TO service_role;
+GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO service_role;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO service_role;
+GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO service_role;

@@ -1,6 +1,14 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { ShieldCheck, KeyRound, Lock, ArrowRight, ArrowLeft, CheckCircle2 } from "lucide-react";
+import {
+  ShieldCheck,
+  KeyRound,
+  Lock,
+  ArrowRight,
+  ArrowLeft,
+  CheckCircle2,
+  User,
+} from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Card, Input, Textarea } from "@/components/ui/primitives";
@@ -104,6 +112,7 @@ export default function JoinPage() {
 
       if (!supabase) {
         if (resolvedCode.toUpperCase() === "RAJ2026X" && secretInput === "RAJ-DEMO") {
+          sessionStorage.removeItem(PENDING_JOIN_TOKEN_KEY);
           toast("Demo invite verified!", "success");
           navigate("/demo");
           return;
@@ -151,120 +160,156 @@ export default function JoinPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-surface px-4 py-12">
-      <div className="w-full max-w-md space-y-4">
-        <div>
+    <div className="flex min-h-[100dvh] flex-col bg-surface">
+      {/* Top sticky header */}
+      <header className="sticky top-0 z-30 border-b border-border bg-white/95 backdrop-blur">
+        <div className="mx-auto flex h-14 max-w-5xl items-center justify-between px-4 sm:px-6">
           <Link
             to={user ? "/dashboard" : "/"}
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted hover:text-ink"
+            className="inline-flex min-h-[40px] items-center gap-2 rounded-xl px-2.5 text-sm font-semibold text-ink transition hover:bg-slate-100"
           >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            {user ? "Back to My Trips" : "Back to Home"}
+            <ArrowLeft className="h-4 w-4" />
+            <span>{user ? "Back to My Trips" : "Back to Home"}</span>
           </Link>
-        </div>
-
-        <div className="text-center">
           <Link to="/" className="inline-flex items-center gap-2">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand text-sm font-black text-white">
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand text-xs font-black text-white">
               TS
             </span>
-            <span className="text-xl font-black text-ink">
+            <span className="text-lg font-black tracking-tight text-ink">
               Trip<span className="text-brand">Split</span>
             </span>
           </Link>
         </div>
+      </header>
 
-        <Card>
-          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-brand">
-            <ShieldCheck className="h-4 w-4 text-positive" />
-            Encrypted Invite Verification
+      <main className="mx-auto flex w-full max-w-5xl flex-1 items-center px-4 py-6 sm:px-6 sm:py-10">
+        <div className="grid w-full items-center gap-8 lg:grid-cols-12 lg:gap-10">
+          {/* Left security column */}
+          <div className="space-y-4 lg:col-span-5">
+            <div className="inline-flex items-center gap-2 rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold uppercase tracking-wider text-emerald-800">
+              <ShieldCheck className="h-4 w-4" />
+              Two-Factor Protected Invite
+            </div>
+            <h1 className="text-3xl font-black tracking-tight text-ink sm:text-4xl">
+              Join a <span className="text-brand">Protected Trip</span>
+            </h1>
+            <p className="text-base leading-relaxed text-muted">
+              Enter your group&apos;s encrypted invite token and the secret passcode from your trip organizer.
+            </p>
+            <div className="hidden space-y-3 pt-2 lg:block">
+              <div className="flex items-start gap-3 rounded-xl border border-border bg-white p-3.5 shadow-sm">
+                <Lock className="mt-0.5 h-5 w-5 shrink-0 text-brand" />
+                <div>
+                  <p className="text-sm font-bold text-ink">AES-256-GCM Link Verification</p>
+                  <p className="text-xs text-muted">
+                    Links never expose internal trip IDs or secret passcodes in URLs.
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-start gap-3 rounded-xl border border-border bg-white p-3.5 shadow-sm">
+                <KeyRound className="mt-0.5 h-5 w-5 shrink-0 text-accent" />
+                <div>
+                  <p className="text-sm font-bold text-ink">Separate Secret Passcode</p>
+                  <p className="text-xs text-muted">
+                    Even if a link is forwarded, newcomers still need the organizer&apos;s passcode.
+                  </p>
+                </div>
+              </div>
+            </div>
           </div>
-          <h1 className="mt-2 text-xl font-black tracking-tight text-ink">
-            Join a Protected Trip
-          </h1>
-          <p className="mt-1 text-xs text-muted">
-            {tokenAppliedFromLink
-              ? "Your encrypted invite token is already loaded from the invite link. Enter the secret passcode from your trip organizer."
-              : "Open a shared invite link or paste the encrypted invite token and enter the secret passcode from your trip organizer."}
-          </p>
 
-          {tokenAppliedFromLink && (
-            <div className="mt-3 flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800">
-              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
-              <span>Encrypted invite token applied from link</span>
-            </div>
-          )}
+          {/* Right join form card */}
+          <div className="w-full lg:col-span-7">
+            <Card className="p-6 shadow-md sm:p-8">
+              <h2 className="text-xl font-bold text-ink">Verify Invite &amp; Join</h2>
+              <p className="mt-1 text-sm text-muted">
+                {tokenAppliedFromLink
+                  ? "Your encrypted invite token is already loaded from the invite link. Enter the secret passcode below."
+                  : "Open a shared invite link or paste your encrypted invite token and secret passcode."}
+              </p>
 
-          <form onSubmit={handleJoin} className="mt-4 space-y-3.5">
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-ink">
-                Encrypted Invite Token (or Invite Code)
-              </label>
-              <Textarea
-                required
-                value={encryptedToken}
-                onChange={(e) => setEncryptedToken(e.target.value)}
-                placeholder="Paste encrypted token or full invite text..."
-                className="min-h-[76px] font-mono text-xs"
-              />
-            </div>
+              {tokenAppliedFromLink && (
+                <div className="mt-4 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm font-medium text-emerald-800">
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+                  <span>Encrypted invite token applied from link</span>
+                </div>
+              )}
 
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-ink">
-                Secret Join Passcode
-              </label>
-              <div className="relative">
-                <KeyRound className="absolute left-3 top-3 h-4 w-4 text-muted" />
-                <Input
-                  type="password"
-                  required
-                  value={secretCode}
-                  onChange={(e) => setSecretCode(e.target.value)}
-                  placeholder="Enter secret passcode"
-                  className="pl-9"
-                />
-              </div>
-            </div>
+              <form onSubmit={handleJoin} className="mt-5 space-y-4">
+                <div>
+                  <label className="mb-1.5 block text-sm font-semibold text-ink">
+                    Encrypted Invite Token (or Invite Code)
+                  </label>
+                  <Textarea
+                    required
+                    value={encryptedToken}
+                    onChange={(e) => setEncryptedToken(e.target.value)}
+                    placeholder="Paste encrypted token or full invite text..."
+                    className="min-h-[88px] font-mono text-sm"
+                  />
+                </div>
 
-            {user && (
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-ink">
-                  Your Display Name
-                </label>
-                <Input
-                  value={displayName}
-                  onChange={(e) => setDisplayName(e.target.value)}
-                  placeholder="Your name"
-                />
-              </div>
-            )}
+                <div>
+                  <label className="mb-1.5 block text-sm font-semibold text-ink">
+                    Secret Join Passcode
+                  </label>
+                  <div className="relative">
+                    <KeyRound className="absolute left-3.5 top-3.5 h-5 w-5 text-muted" />
+                    <Input
+                      type="password"
+                      required
+                      value={secretCode}
+                      onChange={(e) => setSecretCode(e.target.value)}
+                      placeholder="Enter secret passcode"
+                      className="h-12 pl-11 text-base"
+                    />
+                  </div>
+                </div>
 
-            <Button
-              type="submit"
-              disabled={joining}
-              className="w-full"
-              size="lg"
-            >
-              <Lock className="h-4 w-4" />
-              {joining ? "Decrypting & Verifying..." : "Verify & Join Trip"}
-              <ArrowRight className="h-4 w-4" />
-            </Button>
-          </form>
+                {user && (
+                  <div>
+                    <label className="mb-1.5 block text-sm font-semibold text-ink">
+                      Your Display Name
+                    </label>
+                    <div className="relative">
+                      <User className="absolute left-3.5 top-3.5 h-5 w-5 text-muted" />
+                      <Input
+                        value={displayName}
+                        onChange={(e) => setDisplayName(e.target.value)}
+                        placeholder="Your name"
+                        className="h-12 pl-11 text-base"
+                      />
+                    </div>
+                  </div>
+                )}
 
-          {!user && supabase && (
-            <div className="mt-4 border-t border-border pt-3 text-center text-xs text-muted">
-              Sign in first to link your account.{" "}
-              <Link
-                to="/login"
-                state={{ from: "/join" }}
-                className="font-semibold text-brand hover:underline"
-              >
-                Sign in here
-              </Link>
-            </div>
-          )}
-        </Card>
-      </div>
+                <Button
+                  type="submit"
+                  disabled={joining}
+                  className="h-12 w-full rounded-xl text-base font-bold"
+                >
+                  <Lock className="h-4 w-4" />
+                  {joining ? "Decrypting & Verifying..." : "Verify & Join Trip"}
+                  <ArrowRight className="h-5 w-5" />
+                </Button>
+              </form>
+
+              {!user && supabase && (
+                <div className="mt-6 border-t border-border pt-4 text-center text-sm text-muted">
+                  Sign in first to link your account.{" "}
+                  <Link
+                    to="/login"
+                    state={{ from: "/join" }}
+                    className="font-bold text-brand hover:underline"
+                  >
+                    Sign in here
+                  </Link>
+                </div>
+              )}
+            </Card>
+          </div>
+        </div>
+      </main>
     </div>
   );
 }
