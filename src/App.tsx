@@ -11,7 +11,6 @@ import DashboardPage from "./pages/DashboardPage";
 import NewTripPage from "./pages/NewTripPage";
 import TripDetailPage from "./pages/TripDetailPage";
 import DemoPage from "./pages/DemoPage";
-import ReadOnlyViewPage from "./pages/ReadOnlyViewPage";
 import JoinPage from "./pages/JoinPage";
 import GhostOpPage from "./pages/GhostOpPage";
 import ProfilePage from "./pages/ProfilePage";
@@ -51,7 +50,7 @@ function RequireAuth({
 }
 
 function KeyboardDismissOnNavigation() {
-  const { pathname, search, key } = useLocation();
+  const { pathname } = useLocation();
 
   useEffect(() => {
     dismissMobileKeyboard();
@@ -63,85 +62,15 @@ function KeyboardDismissOnNavigation() {
         "width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, viewport-fit=cover"
       );
     }
-  }, [pathname, search, key]);
+  }, [pathname]);
 
   useEffect(() => {
-    let touchStartX = 0;
-    let touchStartY = 0;
-
     const handlePopState = () => {
       dismissMobileKeyboard();
     };
-
-    const handleTouchStart = (e: TouchEvent) => {
-      const t = e.touches[0];
-      if (!t) return;
-      touchStartX = t.clientX;
-      touchStartY = t.clientY;
-    };
-
-    const handleTouchEnd = (e: TouchEvent) => {
-      const t = e.changedTouches[0];
-      const target = e.target;
-      if (!t || !(target instanceof Element)) return;
-      const moved =
-        Math.abs(t.clientX - touchStartX) > 12 ||
-        Math.abs(t.clientY - touchStartY) > 12;
-      if (moved) return;
-      // Only dismiss immediately on non-interactive background taps so button taps never shift before click fires
-      if (
-        target.closest(
-          "input, textarea, select, [contenteditable='true'], label, button, a, [role='button']"
-        )
-      ) {
-        return;
-      }
-      dismissMobileKeyboard();
-    };
-
-    const handleDocumentClick = (e: MouseEvent) => {
-      const target = e.target;
-      if (!(target instanceof Element)) return;
-      if (target.closest("input, textarea, select, [contenteditable='true'], label")) {
-        return;
-      }
-      const active = document.activeElement;
-      if (
-        active instanceof HTMLElement &&
-        active.matches("input, textarea, select, [contenteditable='true']")
-      ) {
-        active.blur();
-      }
-    };
-
-    const handleFormSubmit = () => {
-      dismissMobileKeyboard();
-    };
-
-    const handleKeyUp = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        dismissMobileKeyboard();
-        return;
-      }
-      if (e.key === "Enter" && e.target instanceof HTMLInputElement) {
-        dismissMobileKeyboard();
-      }
-    };
-
     window.addEventListener("popstate", handlePopState);
-    document.addEventListener("touchstart", handleTouchStart, { passive: true });
-    document.addEventListener("touchend", handleTouchEnd, { passive: true });
-    // Capture phase runs before React click handlers so intentional .focus() calls inside buttons are preserved
-    document.addEventListener("click", handleDocumentClick, true);
-    document.addEventListener("submit", handleFormSubmit, true);
-    document.addEventListener("keyup", handleKeyUp, true);
     return () => {
       window.removeEventListener("popstate", handlePopState);
-      document.removeEventListener("touchstart", handleTouchStart);
-      document.removeEventListener("touchend", handleTouchEnd);
-      document.removeEventListener("click", handleDocumentClick, true);
-      document.removeEventListener("submit", handleFormSubmit, true);
-      document.removeEventListener("keyup", handleKeyUp, true);
     };
   }, []);
 
@@ -160,7 +89,7 @@ export default function App() {
         <Route path="/demo" element={<DemoPage />} />
         <Route path="/join" element={<JoinPage />} />
         <Route path="/join/:code" element={<JoinPage />} />
-        <Route path="/trips/:tripId/view" element={<ReadOnlyViewPage />} />
+        <Route path="/trips/:tripId/view" element={<Navigate to="/join" replace />} />
         <Route path="/ghostop" element={<GhostOpPage />} />
 
         {/* Single persistent authenticated layout — never re-mounts auth between pages */}

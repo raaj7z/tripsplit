@@ -9,19 +9,13 @@ import {
   User,
   MapPin,
   Calendar,
-  Eye,
-  Receipt,
   Users,
   Link2,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import { fetchTripPreviewByToken } from "@/lib/trip-service";
-import { formatMoney } from "@/lib/currency";
-import { formatShortDate } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Card, Input } from "@/components/ui/primitives";
 import { useAuth, useToast } from "@/components/providers";
-import type { TripBundle } from "@/types";
 
 const PENDING_JOIN_TOKEN_KEY = "tripsplit_pending_join_token";
 
@@ -62,8 +56,6 @@ export default function JoinPage() {
   const [displayName, setDisplayName] = useState("");
   const [joining, setJoining] = useState(false);
   const [joinedSuccess, setJoinedSuccess] = useState(false);
-  const [previewBundle, setPreviewBundle] = useState<TripBundle | null>(null);
-  const [loadingPreview, setLoadingPreview] = useState(false);
   const codeBoxRefs = useRef<(HTMLInputElement | null)[]>([]);
 
   const joinedCode = codeLetters.join("").toUpperCase();
@@ -176,30 +168,6 @@ export default function JoinPage() {
       sessionStorage.setItem(PENDING_JOIN_TOKEN_KEY, urlToken);
     }
   }, [urlToken]);
-
-  useEffect(() => {
-    const candidate = extractToken(encryptedToken);
-    if (!candidate || (!candidate.includes(".") && candidate.toUpperCase() !== "RAJ2026X")) {
-      setPreviewBundle(null);
-      setLoadingPreview(false);
-      return;
-    }
-
-    let cancelled = false;
-    setLoadingPreview(true);
-    const timer = setTimeout(async () => {
-      const bundle = await fetchTripPreviewByToken(candidate);
-      if (!cancelled) {
-        setPreviewBundle(bundle);
-        setLoadingPreview(false);
-      }
-    }, candidate === urlToken ? 0 : 250);
-
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [encryptedToken, urlToken]);
 
   useEffect(() => {
     if (user && !displayName) {
@@ -337,29 +305,44 @@ export default function JoinPage() {
 
       <main className="mx-auto flex w-full max-w-5xl flex-1 items-start px-3 py-5 sm:items-center sm:px-6 sm:py-10">
         <div className="grid w-full min-w-0 grid-cols-1 items-start gap-6 lg:grid-cols-12 lg:gap-10">
-          {/* Left invite & preview column */}
+          {/* Left invite info column */}
           <div className="min-w-0 w-full space-y-4 lg:col-span-5">
             <div className="inline-flex items-center gap-2 rounded-full bg-sky-100 px-3 py-1 text-xs font-bold uppercase tracking-wider text-brand">
               <Sparkles className="h-4 w-4" />
               Crew Trip Invite
             </div>
             <h1 className="text-3xl font-black tracking-tight text-ink sm:text-4xl">
-              Join Your <span className="text-brand">Travel Crew</span>
+              {metaPreview.tripName ? (
+                <>
+                  Join <span className="text-brand">{metaPreview.tripName}</span>
+                </>
+              ) : (
+                <>
+                  Join Your <span className="text-brand">Travel Crew</span>
+                </>
+              )}
             </h1>
             <p className="text-base leading-relaxed text-muted">
-              Preview the itinerary below and enter the short letter code from{" "}
-              {metaPreview.adminName ? metaPreview.adminName : "your trip organizer"} to hop in.
+              Enter the short alphabetical code from{" "}
+              {metaPreview.adminName ? metaPreview.adminName : "your trip organizer"} to hop straight into the trip.
             </p>
-            <div className="hidden space-y-3 pt-2 lg:block">
-              <div className="flex items-start gap-3 rounded-xl border border-border bg-white p-3.5 shadow-sm">
-                <Eye className="mt-0.5 h-5 w-5 shrink-0 text-brand" />
-                <div>
-                  <p className="text-sm font-bold text-ink">Instant Trip Preview</p>
-                  <p className="text-xs text-muted">
-                    Check the planned route, dates, and shared crew details before joining.
-                  </p>
-                </div>
+
+            {metaPreview.origin && metaPreview.destination && (
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-sky-200 bg-sky-50/70 px-4 py-3 text-xs font-semibold text-ink">
+                <span className="inline-flex items-center gap-1.5">
+                  <MapPin className="h-3.5 w-3.5 text-accent" />
+                  {metaPreview.origin} → {metaPreview.destination}
+                </span>
+                {metaPreview.startDate && metaPreview.endDate && (
+                  <span className="inline-flex items-center gap-1.5 text-muted">
+                    <Calendar className="h-3.5 w-3.5 text-brand" />
+                    {metaPreview.startDate} to {metaPreview.endDate}
+                  </span>
+                )}
               </div>
+            )}
+
+            <div className="hidden space-y-3 pt-2 lg:block">
               <div className="flex items-start gap-3 rounded-xl border border-border bg-white p-3.5 shadow-sm">
                 <Users className="mt-0.5 h-5 w-5 shrink-0 text-accent" />
                 <div>
@@ -369,149 +352,16 @@ export default function JoinPage() {
                   </p>
                 </div>
               </div>
-            </div>
-
-            {/* Ghost Read-Only Trip Preview Card */}
-            {(loadingPreview || previewBundle || metaPreview.tripName) && (
-              <Card className="min-w-0 w-full overflow-hidden border-sky-200 bg-white shadow-md">
-                <div className="border-b border-border bg-sky-50/70 px-3.5 py-3 sm:px-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-brand shadow-sm">
-                      <Eye className="h-3.5 w-3.5 shrink-0" />
-                      Ghost Read-Only Preview
-                    </span>
-                    {previewBundle && (
-                      <Link
-                        to={`/trips/${previewBundle.trip.id}/view?${new URLSearchParams({
-                          token: extractToken(encryptedToken),
-                          t: previewBundle.trip.name,
-                          a:
-                            previewBundle.members.find((m) => m.role === "admin")?.display_name ||
-                            metaPreview.adminName ||
-                            "Organizer",
-                          o: previewBundle.trip.origin,
-                          d: previewBundle.trip.destination,
-                          s: previewBundle.trip.start_date,
-                          e: previewBundle.trip.end_date,
-                        }).toString()}`}
-                        className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-brand hover:underline"
-                      >
-                        Full Preview
-                        <ArrowRight className="h-3 w-3" />
-                      </Link>
-                    )}
-                  </div>
-                  <h3 className="mt-2 break-words text-lg font-black text-ink">
-                    {previewBundle?.trip.name || metaPreview.tripName}
-                  </h3>
-                  <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
-                    <span className="inline-flex items-center gap-1">
-                      <MapPin className="h-3.5 w-3.5 shrink-0 text-accent" />
-                      {previewBundle?.trip.origin || metaPreview.origin} →{" "}
-                      {previewBundle?.trip.destination || metaPreview.destination}
-                    </span>
-                    <span className="inline-flex items-center gap-1">
-                      <Calendar className="h-3.5 w-3.5 shrink-0 text-brand" />
-                      {previewBundle
-                        ? `${formatShortDate(previewBundle.trip.start_date)} – ${formatShortDate(
-                            previewBundle.trip.end_date
-                          )}`
-                        : metaPreview.startDate && metaPreview.endDate
-                          ? `${metaPreview.startDate} → ${metaPreview.endDate}`
-                          : "Upcoming"}
-                    </span>
-                  </div>
+              <div className="flex items-start gap-3 rounded-xl border border-border bg-white p-3.5 shadow-sm">
+                <Sparkles className="mt-0.5 h-5 w-5 shrink-0 text-brand" />
+                <div>
+                  <p className="text-sm font-bold text-ink">Plan &amp; Split Together</p>
+                  <p className="text-xs text-muted">
+                    View stops, log shared bills, and settle up easily once you join.
+                  </p>
                 </div>
-
-                {loadingPreview ? (
-                  <div className="space-y-2.5 p-3.5 sm:p-4">
-                    <div className="h-4 w-2/3 animate-pulse rounded bg-gray-200" />
-                    <div className="h-14 animate-pulse rounded-xl bg-gray-200" />
-                  </div>
-                ) : previewBundle ? (
-                  <div className="min-w-0 space-y-3 p-3.5 sm:p-4">
-                    {/* Stops & Crew summary */}
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                      <span className="font-semibold text-ink">
-                        {previewBundle.stops.length} route stop{previewBundle.stops.length === 1 ? "" : "s"} ·{" "}
-                        {previewBundle.expenses.length} logged expense
-                        {previewBundle.expenses.length === 1 ? "" : "s"}
-                      </span>
-                      <span className="rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-brand">
-                        {previewBundle.members.filter((m) => !m.left_at).length} crew members
-                      </span>
-                    </div>
-
-                    {previewBundle.stops.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5">
-                        {previewBundle.stops.slice(0, 4).map((s) => (
-                          <span
-                            key={s.id}
-                            className="rounded-md bg-surface px-2 py-0.5 text-[11px] font-medium text-ink"
-                          >
-                            {s.name}
-                          </span>
-                        ))}
-                        {previewBundle.stops.length > 4 && (
-                          <span className="rounded-md bg-surface px-2 py-0.5 text-[11px] text-muted">
-                            +{previewBundle.stops.length - 4} more
-                          </span>
-                        )}
-                      </div>
-                    )}
-
-                    {previewBundle.expenses.length > 0 && (
-                      <div className="min-w-0 space-y-1.5 rounded-xl border border-border bg-surface p-2.5">
-                        {previewBundle.expenses.slice(0, 2).map((exp) => (
-                          <div
-                            key={exp.id}
-                            className="flex min-w-0 items-center justify-between gap-2 text-xs"
-                          >
-                            <span className="inline-flex min-w-0 flex-1 items-center gap-1.5 font-medium text-ink">
-                              <Receipt className="h-3.5 w-3.5 shrink-0 text-brand" />
-                              <span className="truncate">{exp.title}</span>
-                            </span>
-                            <span className="shrink-0 font-mono font-bold tabular-nums text-ink">
-                              {formatMoney(exp.amount, exp.currency)}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-
-                    {/* Blurred Ghost Settlement Lock */}
-                    <div className="relative min-h-[104px] overflow-hidden rounded-xl border border-border bg-slate-50 p-3 sm:min-h-[76px]">
-                      <div
-                        className="pointer-events-none select-none space-y-1.5 opacity-55 blur-[3px]"
-                        aria-hidden="true"
-                      >
-                        <div className="flex justify-between text-xs font-semibold">
-                          <span>Crew Net Balances</span>
-                          <span>+₹2,450 / -₹1,200</span>
-                        </div>
-                        <div className="flex justify-between text-xs text-muted">
-                          <span>Suggested Settlement</span>
-                          <span>2 transfers</span>
-                        </div>
-                      </div>
-                      <div className="absolute inset-0 flex flex-col items-start justify-center gap-2 bg-white/80 p-3 backdrop-blur-md sm:flex-row sm:items-center sm:justify-between">
-                        <p className="text-xs font-bold leading-snug text-ink">
-                          Want to see who owes what? Join the trip to unlock the settlement.
-                        </p>
-                        <Button
-                          type="button"
-                          size="sm"
-                          onClick={focusFirstCodeBox}
-                          className="shrink-0"
-                        >
-                          Join Trip
-                        </Button>
-                      </div>
-                    </div>
-                  </div>
-                ) : null}
-              </Card>
-            )}
+              </div>
+            </div>
           </div>
 
           {/* Right OTP-style join card */}

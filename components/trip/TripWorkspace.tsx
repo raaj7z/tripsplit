@@ -303,17 +303,6 @@ export function TripWorkspace({
     typeof window !== "undefined"
       ? `${window.location.origin}/join?${sharePreviewQs}`
       : `/join?${sharePreviewQs}`;
-  const viewUrl =
-    typeof window !== "undefined"
-      ? `${window.location.origin}/trips/${trip.id}/view?${new URLSearchParams({
-          t: trip.name,
-          a: adminCreatorName,
-          o: trip.origin,
-          d: trip.destination,
-          s: trip.start_date,
-          e: trip.end_date,
-        }).toString()}`
-      : `/trips/${trip.id}/view`;
 
   function handleRestrictedAction() {
     toast("Read-only mode. Join the trip to make changes.", "info");
@@ -643,18 +632,10 @@ export function TripWorkspace({
           <div className="no-print flex flex-wrap items-center gap-2.5">
             <MemberAvatarStack members={members} onlineUsers={onlineUsers} />
             {!readOnly && (
-              <>
-                <Button variant="outline" size="sm" onClick={openInviteSheet}>
-                  <UserPlus className="h-3.5 w-3.5 text-brand" />
-                  Invite Crew
-                </Button>
-                <Link to={`/trips/${trip.id}/view`}>
-                  <Button variant="ghost" size="sm" title={viewUrl}>
-                    <Eye className="h-3.5 w-3.5" />
-                    Public View
-                  </Button>
-                </Link>
-              </>
+              <Button variant="outline" size="sm" onClick={openInviteSheet}>
+                <UserPlus className="h-3.5 w-3.5 text-brand" />
+                Invite Crew
+              </Button>
             )}
           </div>
         </div>
@@ -795,70 +776,39 @@ export function TripWorkspace({
               )}
             </div>
 
-            <div className="relative">
-              <div
-                className={`space-y-3 ${
-                  readOnly ? "pointer-events-none select-none blur-sm opacity-60" : ""
-                }`}
-              >
-                <div className="grid gap-3 sm:grid-cols-2">
-                  {members.map((m) => (
-                    <BalanceCard
-                      key={m.id}
-                      member={m}
-                      netBalance={netBalances[m.id] ?? 0}
-                      currency={trip.currency}
-                      transactions={liveTransactions}
-                    />
-                  ))}
-                </div>
-
-                {liveTransactions.length > 0 && (
-                  <div className="rounded-xl border border-border bg-white p-4">
-                    <p className="mb-2.5 text-xs font-bold uppercase tracking-wider text-muted">
-                      Who Owes Whom Right Now ({liveTransactions.length} transfer
-                      {liveTransactions.length > 1 ? "s" : ""})
-                    </p>
-                    <div className="flex flex-wrap gap-2">
-                      {liveTransactions.map((t, idx) => (
-                        <div
-                          key={`${t.fromId}-${t.toId}-${idx}`}
-                          className="inline-flex items-center gap-2 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-semibold text-ink"
-                        >
-                          <span className="text-negative">{t.fromName}</span>
-                          <ArrowRight className="h-3.5 w-3.5 text-muted" />
-                          <span className="text-positive">{t.toName}</span>
-                          <span className="font-mono font-black tabular-nums text-ink">
-                            {formatMoney(t.amount, trip.currency)}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
+            <div className="space-y-3">
+              <div className="grid gap-3 sm:grid-cols-2">
+                {members.map((m) => (
+                  <BalanceCard
+                    key={m.id}
+                    member={m}
+                    netBalance={netBalances[m.id] ?? 0}
+                    currency={trip.currency}
+                    transactions={liveTransactions}
+                  />
+                ))}
               </div>
 
-              {readOnly && (
-                <div className="absolute inset-0 flex items-center justify-center p-4">
-                  <div className="max-w-sm rounded-2xl border border-border bg-white/90 p-5 text-center shadow-xl backdrop-blur-md">
-                    <Lock className="mx-auto h-6 w-6 text-brand" />
-                    <p className="mt-2 text-sm font-bold text-ink">
-                      Want to see who owes what? Join the trip to unlock the settlement.
-                    </p>
-                    <Link
-                      to={`/join?${new URLSearchParams({
-                        ...(inviteToken ? { token: inviteToken } : {}),
-                        t: trip.name,
-                        a: adminCreatorName,
-                        o: trip.origin,
-                        d: trip.destination,
-                        s: trip.start_date,
-                        e: trip.end_date,
-                      }).toString()}`}
-                      className="mt-4 inline-block"
-                    >
-                      <Button size="sm">Join Trip</Button>
-                    </Link>
+              {liveTransactions.length > 0 && (
+                <div className="rounded-xl border border-border bg-white p-4">
+                  <p className="mb-2.5 text-xs font-bold uppercase tracking-wider text-muted">
+                    Who Owes Whom Right Now ({liveTransactions.length} transfer
+                    {liveTransactions.length > 1 ? "s" : ""})
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {liveTransactions.map((t, idx) => (
+                      <div
+                        key={`${t.fromId}-${t.toId}-${idx}`}
+                        className="inline-flex items-center gap-2 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-semibold text-ink"
+                      >
+                        <span className="text-negative">{t.fromName}</span>
+                        <ArrowRight className="h-3.5 w-3.5 text-muted" />
+                        <span className="text-positive">{t.toName}</span>
+                        <span className="font-mono font-black tabular-nums text-ink">
+                          {formatMoney(t.amount, trip.currency)}
+                        </span>
+                      </div>
+                    ))}
                   </div>
                 </div>
               )}

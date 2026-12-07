@@ -15,7 +15,6 @@ import {
   getInitials,
   getMemberColor,
   formatRelativeTime,
-  dismissMobileKeyboard,
 } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Card, Input } from "@/components/ui/primitives";
@@ -131,7 +130,6 @@ export function TripChatPanel({
     const content = (rawInput ?? text).trim();
     if (!content || sending || readOnly) return;
 
-    dismissMobileKeyboard();
     setSending(true);
     if (!rawInput) setText("");
 
