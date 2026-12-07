@@ -478,3 +478,43 @@ CREATE POLICY receipts_public_read ON storage.objects FOR SELECT
 DROP POLICY IF EXISTS receipts_auth_upload ON storage.objects;
 CREATE POLICY receipts_auth_upload ON storage.objects FOR INSERT
   WITH CHECK (bucket_id = 'receipts' AND auth.role() = 'authenticated');
+
+-- ═══════════════════════════════════════
+-- ROLE GRANTS (required for Supabase PostgREST)
+-- ═══════════════════════════════════════
+GRANT USAGE ON SCHEMA public TO anon, authenticated;
+GRANT USAGE ON SCHEMA extensions TO anon, authenticated;
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON
+  public.trips,
+  public.trip_members,
+  public.stops,
+  public.expenses,
+  public.expense_splits,
+  public.activity_feed,
+  public.trip_messages
+TO authenticated;
+
+GRANT SELECT ON
+  public.trips,
+  public.trip_members,
+  public.stops,
+  public.expenses,
+  public.expense_splits,
+  public.activity_feed,
+  public.trip_messages
+TO anon;
+
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO authenticated;
+
+GRANT EXECUTE ON FUNCTION
+  public.is_trip_member(uuid),
+  public.is_active_trip_member(uuid),
+  public.is_trip_admin(uuid),
+  public.is_trip_open(uuid),
+  public.is_demo_trip(uuid),
+  public.set_trip_invite_secret(uuid, text),
+  public.join_trip_by_code(text, text, text)
+TO authenticated;
+
+GRANT EXECUTE ON FUNCTION public.is_demo_trip(uuid) TO anon;
