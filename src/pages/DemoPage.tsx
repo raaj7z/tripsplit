@@ -6,7 +6,7 @@ import { DEMO_TRIP_ID } from "@/lib/demo-data";
 export default function DemoPage() {
   return (
     <div className="min-h-screen bg-surface">
-      <header className="no-print border-b border-border bg-white">
+      <header className="no-print sticky top-0 z-40 border-b border-border bg-white/95 backdrop-blur">
         <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-3 sm:px-6">
           <Link
             to="/"

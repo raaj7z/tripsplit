@@ -108,8 +108,10 @@ export default function JoinPage() {
         );
       }
 
+      const resolvedId = joinedTripId as string;
+      sessionStorage.setItem("tripsplit_active_trip_id", resolvedId);
       toast("Verified & joined trip securely!", "success");
-      navigate(`/trips/${joinedTripId as string}`);
+      navigate("/trip", { state: { tripId: resolvedId } });
     } catch (err) {
       toast(
         err instanceof Error ? err.message : "Could not verify invite",

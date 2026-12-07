@@ -69,6 +69,7 @@ export default function App() {
         >
           <Route path="/dashboard" element={<DashboardPage />} />
           <Route path="/new-trip" element={<NewTripPage />} />
+          <Route path="/trip" element={<TripDetailPage />} />
           <Route path="/trips/:tripId" element={<TripDetailPage />} />
         </Route>
 

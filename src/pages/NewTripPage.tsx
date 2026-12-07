@@ -119,8 +119,9 @@ export default function NewTripPage() {
         },
       ]);
 
+      sessionStorage.setItem("tripsplit_active_trip_id", trip.id);
       toast("Trip created with encrypted invite protection!", "success");
-      navigate(`/trips/${trip.id}`);
+      navigate("/trip", { state: { tripId: trip.id } });
     } catch (err) {
       toast(err instanceof Error ? err.message : "Could not create trip", "error");
     } finally {

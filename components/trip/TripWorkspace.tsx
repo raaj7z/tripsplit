@@ -411,6 +411,7 @@ export function TripWorkspace({
   const tabs: {
     key: TabKey;
     label: string;
+    mobileLabel?: string;
     icon: typeof LayoutDashboard;
     badge?: number;
   }[] = [
@@ -418,13 +419,21 @@ export function TripWorkspace({
     { key: "route", label: "Route", icon: MapIcon, badge: stops.length },
     { key: "expenses", label: "Expenses", icon: Receipt, badge: expenses.length },
     ...(aiEnabled
-      ? [{ key: "chat" as const, label: "AI Chat", icon: MessageSquareText, badge: messages.length }]
+      ? [
+          {
+            key: "chat" as const,
+            label: "AI Chat",
+            mobileLabel: "Chat",
+            icon: MessageSquareText,
+            badge: messages.length,
+          },
+        ]
       : []),
     { key: "settle", label: "Settle", icon: Scale },
   ];
 
   return (
-    <div className="space-y-5">
+    <div className="min-w-0 space-y-5 overflow-x-hidden">
       <OfflineBanner
         isOffline={isOffline}
         queuedCount={queuedCount}
@@ -1158,7 +1167,7 @@ export function TripWorkspace({
 
       {/* Mobile Bottom Nav */}
       <nav
-        className={`no-print fixed bottom-0 left-0 right-0 z-30 grid border-t border-border bg-white/95 backdrop-blur md:hidden ${
+        className={`no-print fixed bottom-0 left-0 right-0 z-30 grid w-full max-w-full overflow-hidden border-t border-border bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden ${
           aiEnabled ? "grid-cols-5" : "grid-cols-4"
         }`}
       >
@@ -1170,12 +1179,12 @@ export function TripWorkspace({
               key={t.key}
               type="button"
               onClick={() => switchTab(t.key)}
-              className={`flex flex-col items-center gap-0.5 py-2.5 text-[11px] font-semibold ${
+              className={`flex min-w-0 flex-col items-center justify-center gap-0.5 px-1 py-2 text-[10px] font-semibold leading-tight ${
                 active ? "text-brand" : "text-muted"
               }`}
             >
-              <Icon className="h-4 w-4" />
-              <span>{t.label}</span>
+              <Icon className="h-4 w-4 shrink-0" />
+              <span className="max-w-full truncate">{t.mobileLabel ?? t.label}</span>
             </button>
           );
         })}

@@ -1,4 +1,4 @@
-import { Link } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { Calendar, MapPin, Users, ArrowRight } from "lucide-react";
 import type { Trip } from "@/types";
 import { formatShortDate } from "@/lib/utils";
@@ -12,16 +12,26 @@ export function TripCard({
   memberCount?: number;
   href?: string;
 }) {
-  const target = href ?? `/trips/${trip.id}`;
+  const navigate = useNavigate();
   const isClosed = trip.status === "closed";
 
+  function handleOpen() {
+    if (href) {
+      navigate(href);
+      return;
+    }
+    sessionStorage.setItem("tripsplit_active_trip_id", trip.id);
+    navigate("/trip", { state: { tripId: trip.id } });
+  }
+
   return (
-    <Link
-      to={target}
-      className="group flex flex-col justify-between overflow-hidden rounded-xl border border-border bg-white transition-all duration-150 hover:-translate-y-0.5 hover:shadow-md"
+    <button
+      type="button"
+      onClick={handleOpen}
+      className="group flex w-full flex-col justify-between overflow-hidden rounded-xl border border-border bg-white text-left transition-all duration-150 hover:-translate-y-0.5 hover:shadow-md"
     >
       <div className={`h-1.5 w-full ${trip.is_demo ? "bg-accent" : "bg-brand"}`} />
-      <div className="flex flex-1 flex-col justify-between p-5">
+      <div className="flex w-full flex-1 flex-col justify-between p-5">
         <div>
           <div className="flex items-start justify-between gap-2">
             <h3 className="text-lg font-bold tracking-tight text-ink group-hover:text-brand">
@@ -39,8 +49,10 @@ export function TripCard({
           </div>
 
           <p className="mt-2 flex items-center gap-1.5 text-xs font-medium text-muted">
-            <MapPin className="h-3.5 w-3.5 text-accent" />
-            {trip.origin} → {trip.destination}
+            <MapPin className="h-3.5 w-3.5 shrink-0 text-accent" />
+            <span className="truncate">
+              {trip.origin} → {trip.destination}
+            </span>
           </p>
         </div>
 
@@ -58,6 +70,6 @@ export function TripCard({
           <ArrowRight className="h-4 w-4 text-brand transition-transform group-hover:translate-x-0.5" />
         </div>
       </div>
-    </Link>
+    </button>
   );
 }
