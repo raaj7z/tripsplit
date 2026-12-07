@@ -15,7 +15,12 @@ export interface SecurityAuditEvent {
     | "invite_revoked"
     | "invite_verify_fail"
     | "injection_blocked"
-    | "ai_config_updated";
+    | "ai_config_updated"
+    | "user_created"
+    | "user_blocked"
+    | "user_unblocked"
+    | "user_deleted"
+    | "trip_admin_action";
   detail: string;
 }
 
@@ -101,6 +106,12 @@ export function recordAdminFailure(key: string): void {
 
 export function clearAdminFailures(key: string): void {
   delete failedAdminLogins[key];
+}
+
+export function clearAllAuditAndLocks(): void {
+  for (const k of Object.keys(failedAdminLogins)) {
+    delete failedAdminLogins[k];
+  }
 }
 
 export function getPublicAiSettings(): {

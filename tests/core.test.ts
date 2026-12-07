@@ -8,7 +8,16 @@ import { sanitizeSummaryInput } from "../lib/summary-helper";
 import { createInitialDemoBundle } from "../lib/demo-data";
 import { parseExpenseDeterministically } from "../lib/chat-expense-parser";
 import { decryptInvitePayload, encryptInvitePayload } from "../lib/invite-crypto";
-import { detectPromptInjection, isInviteTokenRevoked, revokeInviteToken } from "../lib/prompt-guard";
+import {
+  checkAdminRateLimit,
+  clearAllAuditAndLocks,
+  detectPromptInjection,
+  getAuditEvents,
+  isInviteTokenRevoked,
+  recordAdminFailure,
+  recordAuditEvent,
+  revokeInviteToken,
+} from "../lib/prompt-guard";
 
 test("Edge Case 1: Person joins mid-trip is excluded from earlier expenses unless overridden", () => {
   const members = [
@@ -187,4 +196,26 @@ test("Security: Prompt-injection guard blocks jailbreaks & secret exfiltration w
   const ok = detectPromptInjection("I paid ₹900 for <train> tickets");
   assert.equal(ok.blocked, false);
   assert.equal(ok.sanitized, "I paid ₹900 for train tickets");
+});
+
+test("Security: Admin audit telemetry records user/trip moderation and clearAllAuditAndLocks resets locks", () => {
+  clearAllAuditAndLocks();
+  const initialCount = getAuditEvents().length;
+  for (let i = 0; i < 6; i += 1) {
+    recordAdminFailure("admin-test");
+  }
+  assert.equal(checkAdminRateLimit("admin-test"), false);
+
+  recordAuditEvent("user_created", "Created traveler@example.com");
+  recordAuditEvent("user_blocked", "Blocked abusive@example.com");
+  recordAuditEvent("trip_admin_action", "Closed trip demo-123");
+
+  const events = getAuditEvents();
+  assert.equal(events.length, initialCount + 3);
+  assert.equal(events[0].type, "trip_admin_action");
+  assert.equal(events[1].type, "user_blocked");
+  assert.equal(events[2].type, "user_created");
+
+  clearAllAuditAndLocks();
+  assert.equal(checkAdminRateLimit("admin-test"), true);
 });
