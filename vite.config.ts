@@ -89,7 +89,7 @@ function localApiMiddleware(): Plugin {
             res.setHeader(name, value);
           },
           status: (code: number) => ({
-            send: (body: string) => {
+            send: (body: string | Buffer) => {
               res.statusCode = code;
               if (!headersOut["Content-Type"]) {
                 res.setHeader("Content-Type", "text/html; charset=utf-8");

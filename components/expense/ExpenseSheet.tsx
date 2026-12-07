@@ -273,7 +273,6 @@ export function ExpenseSheet({
             </label>
             <Input
               required
-              autoFocus
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="Dinner, Hotel, Train tickets..."

@@ -257,10 +257,10 @@ export default function RegisterPage() {
         </div>
       </header>
 
-      <main className="mx-auto flex w-full max-w-5xl flex-1 items-center px-4 py-6 sm:px-6 sm:py-10">
-        <div className="grid w-full items-center gap-8 lg:grid-cols-12 lg:gap-10">
+      <main className="mx-auto flex w-full max-w-5xl flex-1 items-start px-4 py-6 sm:items-center sm:px-6 sm:py-10">
+        <div className="grid w-full min-w-0 grid-cols-1 items-center gap-8 lg:grid-cols-12 lg:gap-10">
           {/* Left highlights column */}
-          <div className="space-y-4 lg:col-span-5">
+          <div className="min-w-0 w-full space-y-4 lg:col-span-5">
             <h1 className="text-3xl font-black tracking-tight text-ink sm:text-4xl">
               Create your <span className="text-brand">TripSplit</span> account
             </h1>
@@ -299,8 +299,8 @@ export default function RegisterPage() {
           </div>
 
           {/* Right registration card */}
-          <div className="w-full lg:col-span-7">
-            <Card className="p-6 shadow-md sm:p-8">
+          <div className="min-w-0 w-full lg:col-span-7">
+            <Card className="min-w-0 w-full overflow-hidden p-5 shadow-md sm:p-8">
               <h2 className="text-xl font-bold text-ink">
                 {step === "register" ? "Get Started in Seconds" : "Verify Your Email Code"}
               </h2>

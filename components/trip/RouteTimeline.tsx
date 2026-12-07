@@ -488,7 +488,6 @@ export function RouteTimeline({
               </label>
               <Input
                 required
-                autoFocus
                 value={name}
                 onChange={(e) => {
                   setName(e.target.value);

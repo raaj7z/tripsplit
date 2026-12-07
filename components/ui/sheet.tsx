@@ -3,7 +3,7 @@
 import * as React from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { cn, dismissMobileKeyboard } from "@/lib/utils";
 
 export const Sheet = Dialog.Root;
 export const SheetTrigger = Dialog.Trigger;
@@ -24,6 +24,10 @@ export function SheetContent({
     <Dialog.Portal>
       <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/40 backdrop-blur-[1px]" />
       <Dialog.Content
+        onCloseAutoFocus={(e) => {
+          e.preventDefault();
+          dismissMobileKeyboard();
+        }}
         className={cn(
           "fixed bottom-0 right-0 z-50 flex max-h-[92vh] w-full flex-col rounded-t-2xl border-l border-t border-border bg-white p-6 shadow-2xl md:top-0 md:max-h-screen md:max-w-lg md:rounded-l-2xl md:rounded-tr-none",
           className

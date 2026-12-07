@@ -6,6 +6,7 @@ import { TripWorkspace } from "@/components/trip/TripWorkspace";
 export default function ReadOnlyViewPage() {
   const { tripId = "" } = useParams<{ tripId: string }>();
   const [searchParams] = useSearchParams();
+  const inviteToken = searchParams.get("token")?.trim() || undefined;
 
   useEffect(() => {
     const tripName = searchParams.get("t");
@@ -46,7 +47,7 @@ export default function ReadOnlyViewPage() {
         </div>
       </header>
       <main className="mx-auto max-w-5xl px-4 py-6 pb-24 sm:px-6">
-        <TripWorkspace tripId={tripId} readOnly />
+        <TripWorkspace tripId={tripId} readOnly inviteToken={inviteToken} />
       </main>
     </div>
   );

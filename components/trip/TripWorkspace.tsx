@@ -85,9 +85,11 @@ type TabKey = "overview" | "route" | "expenses" | "chat" | "settle";
 export function TripWorkspace({
   tripId,
   readOnly = false,
+  inviteToken,
 }: {
   tripId: string;
   readOnly?: boolean;
+  inviteToken?: string;
 }) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
@@ -166,8 +168,8 @@ export function TripWorkspace({
   }, [aiEnabled, activeTab]);
 
   const { data: bundle, isLoading, error } = useQuery({
-    queryKey: ["trip", tripId],
-    queryFn: () => fetchTripBundle(tripId),
+    queryKey: ["trip", tripId, inviteToken ?? "auth"],
+    queryFn: () => fetchTripBundle(tripId, inviteToken),
   });
 
   useTripRealtime(tripId);
@@ -823,7 +825,18 @@ export function TripWorkspace({
                     <p className="mt-2 text-sm font-bold text-ink">
                       Want to see who owes what? Join the trip to unlock the settlement.
                     </p>
-                    <Link to="/join" className="mt-4 inline-block">
+                    <Link
+                      to={`/join?${new URLSearchParams({
+                        ...(inviteToken ? { token: inviteToken } : {}),
+                        t: trip.name,
+                        a: adminCreatorName,
+                        o: trip.origin,
+                        d: trip.destination,
+                        s: trip.start_date,
+                        e: trip.end_date,
+                      }).toString()}`}
+                      className="mt-4 inline-block"
+                    >
                       <Button size="sm">Join Trip</Button>
                     </Link>
                   </div>
@@ -1415,32 +1428,33 @@ export function TripWorkspace({
         />
       )}
 
-      {/* Floating Action Button (+) */}
-      {!effectiveReadOnly ? (
-        <button
-          type="button"
-          onClick={() => {
-            setEditingExpense(null);
-            setExpenseSheetOpen(true);
-          }}
-          aria-label="Add expense"
-          className="no-print fixed bottom-20 right-5 z-40 flex h-14 w-14 items-center justify-center rounded-full bg-accent text-white shadow-xl transition hover:scale-105 hover:bg-orange-600 md:bottom-8 md:right-8"
-        >
-          <Plus className="h-6 w-6" />
-        </button>
-      ) : (
-        readOnly && (
+      {/* Floating Action Button (+) — scoped to the Expenses section */}
+      {activeTab === "expenses" &&
+        (!effectiveReadOnly ? (
           <button
             type="button"
-            onClick={handleRestrictedAction}
-            aria-label="Add expense (read-only)"
-            className="no-print fixed bottom-20 right-5 z-40 flex h-14 w-14 items-center justify-center rounded-full bg-slate-300 text-slate-600 shadow-lg md:bottom-8 md:right-8"
-            title="Read-only mode"
+            onClick={() => {
+              setEditingExpense(null);
+              setExpenseSheetOpen(true);
+            }}
+            aria-label="Add expense"
+            className="no-print fixed bottom-20 right-5 z-40 flex h-14 w-14 items-center justify-center rounded-full bg-accent text-white shadow-xl transition hover:scale-105 hover:bg-orange-600 md:bottom-8 md:right-8"
           >
             <Plus className="h-6 w-6" />
           </button>
-        )
-      )}
+        ) : (
+          readOnly && (
+            <button
+              type="button"
+              onClick={handleRestrictedAction}
+              aria-label="Add expense (read-only)"
+              className="no-print fixed bottom-20 right-5 z-40 flex h-14 w-14 items-center justify-center rounded-full bg-slate-300 text-slate-600 shadow-lg md:bottom-8 md:right-8"
+              title="Read-only mode"
+            >
+              <Plus className="h-6 w-6" />
+            </button>
+          )
+        ))}
 
       {/* Mobile Bottom Nav */}
       <nav
@@ -1574,8 +1588,8 @@ export function TripWorkspace({
                     Copy Invite + Token
                   </Button>
                   <ShareButton
-                    title={`Join ${trip.name} on TripSplit`}
-                    text={`Tap to join "${trip.name}" on TripSplit:\n${joinUrl}\nAsk me for the secret passcode separately.`}
+                    title={`Join ${adminCreatorName}'s trip to ${trip.name}!`}
+                    text={`${trip.origin} → ${trip.destination} (${trip.start_date} to ${trip.end_date}) — Preview & join on TripSplit (ask me for the secret passcode separately):`}
                     url={joinUrl}
                     label="Share"
                   />

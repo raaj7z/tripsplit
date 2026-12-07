@@ -8,6 +8,7 @@ import { sanitizeSummaryInput } from "../lib/summary-helper";
 import { createInitialDemoBundle } from "../lib/demo-data";
 import { parseExpenseDeterministically } from "../lib/chat-expense-parser";
 import { decryptInvitePayload, encryptInvitePayload } from "../lib/invite-crypto";
+import { renderShareOgPng } from "../lib/og-png";
 import {
   checkAdminRateLimit,
   checkOtpAttemptAllowed,
@@ -176,7 +177,9 @@ test("Security: AES-256-GCM invite token encrypts code, decrypts cleanly, and re
   const decrypted = decryptInvitePayload(token);
   assert.equal(decrypted?.code, "secret-code-999");
 
-  const tampered = `${token.slice(0, -2)}xx`;
+  const mid = Math.floor(token.length / 2);
+  const flipChar = token[mid] === "x" ? "y" : "x";
+  const tampered = `${token.slice(0, mid)}${flipChar}${token.slice(mid + 1)}`;
   assert.equal(decryptInvitePayload(tampered), null);
   assert.equal(decryptInvitePayload("not.a.valid.token"), null);
 
@@ -250,4 +253,21 @@ test("Security: Email OTP guard locks after 5 incorrect attempts and enforces re
   assert.equal(immediateSecond.allowed, false);
   assert.equal(immediateSecond.waitSeconds > 0, true);
   clearAllAuditAndLocks();
+});
+
+test("Open Graph: renderShareOgPng produces a valid PNG header and non-empty image", () => {
+  const buf = renderShareOgPng({
+    tripName: "Goa Crew 2026",
+    adminName: "Aman",
+    origin: "Mumbai",
+    destination: "Goa",
+    startDate: "2026-12-20",
+    endDate: "2026-12-25",
+  });
+  assert.equal(Buffer.isBuffer(buf), true);
+  assert.equal(buf[0], 0x89);
+  assert.equal(buf[1], 0x50);
+  assert.equal(buf[2], 0x4e);
+  assert.equal(buf[3], 0x47);
+  assert.equal(buf.length > 500, true);
 });

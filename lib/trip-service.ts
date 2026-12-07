@@ -80,7 +80,40 @@ export function isDemoTripId(tripId: string): boolean {
   return tripId === DEMO_TRIP_ID;
 }
 
-export async function fetchTripBundle(tripId: string): Promise<TripBundle> {
+export async function fetchTripPreviewByToken(
+  tokenOrCode: string
+): Promise<TripBundle | null> {
+  const cleaned = tokenOrCode.trim();
+  if (!cleaned) return null;
+
+  if (cleaned.toUpperCase() === "RAJ2026X") {
+    return loadDemoBundle();
+  }
+
+  try {
+    const res = await fetch("/api/invite-token", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "preview",
+        encryptedToken: cleaned,
+      }),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      valid?: boolean;
+      bundle?: TripBundle;
+    };
+    return data.valid && data.bundle ? data.bundle : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchTripBundle(
+  tripId: string,
+  inviteToken?: string
+): Promise<TripBundle> {
   const supabase = createClient();
   if (isDemoTripId(tripId) || !supabase) {
     return loadDemoBundle();
@@ -97,6 +130,12 @@ export async function fetchTripBundle(tripId: string): Promise<TripBundle> {
     ]);
 
   if (tripRes.error || !tripRes.data) {
+    if (inviteToken) {
+      const previewBundle = await fetchTripPreviewByToken(inviteToken);
+      if (previewBundle && previewBundle.trip.id === tripId) {
+        return previewBundle;
+      }
+    }
     throw new Error(tripRes.error?.message ?? "Trip not found");
   }
 

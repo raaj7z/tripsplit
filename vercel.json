@@ -21,7 +21,7 @@
         {
           "type": "header",
           "key": "user-agent",
-          "value": ".*(WhatsApp|Slackbot|facebookexternalhit|Twitterbot|Discordbot|TelegramBot|LinkedInBot|Applebot|iMessage).*"
+          "value": ".*([Ww]hats[Aa]pp|[Mm]eta|[Ff]acebookexternalhit|[Ff]acebot|[Ss]lackbot|[Tt]witterbot|[Dd]iscordbot|[Tt]elegram[Bb]ot|[Ll]inked[Ii]n[Bb]ot|[Aa]pplebot|iMessage).*"
         }
       ],
       "destination": "/api/share-meta"
@@ -32,7 +32,7 @@
         {
           "type": "header",
           "key": "user-agent",
-          "value": ".*(WhatsApp|Slackbot|facebookexternalhit|Twitterbot|Discordbot|TelegramBot|LinkedInBot|Applebot|iMessage).*"
+          "value": ".*([Ww]hats[Aa]pp|[Mm]eta|[Ff]acebookexternalhit|[Ff]acebot|[Ss]lackbot|[Tt]witterbot|[Dd]iscordbot|[Tt]elegram[Bb]ot|[Ll]inked[Ii]n[Bb]ot|[Aa]pplebot|iMessage).*"
         }
       ],
       "destination": "/api/share-meta"

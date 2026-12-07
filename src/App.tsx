@@ -55,10 +55,47 @@ function KeyboardDismissOnNavigation() {
 
   useEffect(() => {
     dismissMobileKeyboard();
+    // Re-assert mobile viewport scale after external OAuth redirects (e.g. Google sign-in)
+    if (typeof document !== "undefined") {
+      const vp = document.querySelector('meta[name="viewport"]');
+      vp?.setAttribute(
+        "content",
+        "width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, viewport-fit=cover"
+      );
+    }
   }, [pathname, search, key]);
 
   useEffect(() => {
+    let touchStartX = 0;
+    let touchStartY = 0;
+
     const handlePopState = () => {
+      dismissMobileKeyboard();
+    };
+
+    const handleTouchStart = (e: TouchEvent) => {
+      const t = e.touches[0];
+      if (!t) return;
+      touchStartX = t.clientX;
+      touchStartY = t.clientY;
+    };
+
+    const handleTouchEnd = (e: TouchEvent) => {
+      const t = e.changedTouches[0];
+      const target = e.target;
+      if (!t || !(target instanceof Element)) return;
+      const moved =
+        Math.abs(t.clientX - touchStartX) > 12 ||
+        Math.abs(t.clientY - touchStartY) > 12;
+      if (moved) return;
+      // Only dismiss immediately on non-interactive background taps so button taps never shift before click fires
+      if (
+        target.closest(
+          "input, textarea, select, [contenteditable='true'], label, button, a, [role='button']"
+        )
+      ) {
+        return;
+      }
       dismissMobileKeyboard();
     };
 
@@ -77,11 +114,34 @@ function KeyboardDismissOnNavigation() {
       }
     };
 
+    const handleFormSubmit = () => {
+      dismissMobileKeyboard();
+    };
+
+    const handleKeyUp = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        dismissMobileKeyboard();
+        return;
+      }
+      if (e.key === "Enter" && e.target instanceof HTMLInputElement) {
+        dismissMobileKeyboard();
+      }
+    };
+
     window.addEventListener("popstate", handlePopState);
-    document.addEventListener("click", handleDocumentClick);
+    document.addEventListener("touchstart", handleTouchStart, { passive: true });
+    document.addEventListener("touchend", handleTouchEnd, { passive: true });
+    // Capture phase runs before React click handlers so intentional .focus() calls inside buttons are preserved
+    document.addEventListener("click", handleDocumentClick, true);
+    document.addEventListener("submit", handleFormSubmit, true);
+    document.addEventListener("keyup", handleKeyUp, true);
     return () => {
       window.removeEventListener("popstate", handlePopState);
-      document.removeEventListener("click", handleDocumentClick);
+      document.removeEventListener("touchstart", handleTouchStart);
+      document.removeEventListener("touchend", handleTouchEnd);
+      document.removeEventListener("click", handleDocumentClick, true);
+      document.removeEventListener("submit", handleFormSubmit, true);
+      document.removeEventListener("keyup", handleKeyUp, true);
     };
   }, []);
 
