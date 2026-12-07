@@ -433,7 +433,7 @@ export function TripWorkspace({
   ];
 
   return (
-    <div className="min-w-0 space-y-5 overflow-x-hidden">
+    <div className="min-w-0 space-y-5 overflow-x-clip">
       <OfflineBanner
         isOffline={isOffline}
         queuedCount={queuedCount}
@@ -699,10 +699,10 @@ export function TripWorkspace({
           </div>
 
           {/* Activity Feed + Member Management */}
-          <div className="grid gap-5 lg:grid-cols-2">
+          <div className="grid min-w-0 gap-5 lg:grid-cols-2">
             <ActivityFeed events={events} />
 
-            <Card>
+            <Card className="min-w-0">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-muted">
                   <Users className="h-3.5 w-3.5 text-brand" />
@@ -824,26 +824,26 @@ export function TripWorkspace({
               {!readOnly && (
                 <form
                   onSubmit={handleAddMember}
-                  className="mt-4 grid grid-cols-12 gap-2 border-t border-border pt-3"
+                  className="mt-4 grid grid-cols-1 gap-2 border-t border-border pt-3 sm:grid-cols-12"
                 >
                   <Input
                     value={newMemberName}
                     onChange={(e) => setNewMemberName(e.target.value)}
                     placeholder="Add traveler name..."
-                    className="col-span-5 h-9 text-xs"
+                    className="h-9 text-xs sm:col-span-5"
                   />
                   <Input
                     type="date"
                     value={newMemberJoinDate}
                     onChange={(e) => setNewMemberJoinDate(e.target.value)}
                     title="Join date for temporal expense eligibility"
-                    className="col-span-4 h-9 text-xs"
+                    className="h-9 text-xs sm:col-span-4"
                   />
                   <Button
                     type="submit"
                     size="sm"
                     disabled={addingMember}
-                    className="col-span-3 h-9"
+                    className="h-9 sm:col-span-3"
                   >
                     <UserPlus className="h-3.5 w-3.5" />
                     Add

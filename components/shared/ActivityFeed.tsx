@@ -41,7 +41,7 @@ const DOT_COLORS: Record<string, string> = {
 
 export function ActivityFeed({ events }: { events: ActivityFeedItem[] }) {
   return (
-    <div className="rounded-xl border border-border bg-white p-4">
+    <div className="min-w-0 overflow-hidden rounded-xl border border-border bg-white p-4">
       <div className="mb-3 flex items-center justify-between">
         <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-muted">
           <Activity className="h-3.5 w-3.5 text-accent" />

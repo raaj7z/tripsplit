@@ -45,7 +45,7 @@ export default function AppShellLayout({
     (ghostOpAuthed ? "Admin" : "");
 
   return (
-    <div className="flex min-h-screen w-full max-w-full overflow-x-hidden bg-surface">
+    <div className="flex min-h-screen w-full max-w-full overflow-x-clip bg-surface">
       {/* Desktop Sidebar */}
       <aside className="no-print sticky top-0 hidden h-screen w-20 shrink-0 flex-col items-center justify-between border-r border-border bg-white py-5 md:flex">
         <div className="flex flex-col items-center gap-6">
