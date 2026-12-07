@@ -926,11 +926,11 @@ export default function GhostOpPage() {
                   <h1 className="text-sm font-bold text-white sm:text-base">
                     TripSplit Admin Console
                   </h1>
-                  <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-300">
+                  <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-medium text-emerald-300">
                     {health?.environment || "live"}
                   </span>
                 </div>
-                <p className="text-[11px] text-slate-400">
+                <p className="text-xs text-slate-400">
                   Signed in as <span className="text-slate-200">{adminUsername}</span>
                 </p>
               </div>
@@ -1014,7 +1014,7 @@ export default function GhostOpPage() {
             <button
               type="button"
               onClick={() => setBanner(null)}
-              className="text-[11px] opacity-75 hover:opacity-100"
+              className="text-xs opacity-75 hover:opacity-100"
             >
               Dismiss
             </button>
@@ -1029,7 +1029,7 @@ export default function GhostOpPage() {
               <Users className="h-4 w-4 text-sky-400" />
             </div>
             <p className="mt-2 text-2xl font-bold text-white">{kpiStats.totalUsers}</p>
-            <p className="mt-0.5 text-[11px] text-slate-400">
+            <p className="mt-0.5 text-xs text-slate-400">
               {kpiStats.blockedUsers}{" "}
               {requiresServiceRoleUsers ? "departed / inactive" : "blocked"}
             </p>
@@ -1041,7 +1041,7 @@ export default function GhostOpPage() {
               <MapPin className="h-4 w-4 text-emerald-400" />
             </div>
             <p className="mt-2 text-2xl font-bold text-white">{kpiStats.totalTrips}</p>
-            <p className="mt-0.5 text-[11px] text-slate-400">
+            <p className="mt-0.5 text-xs text-slate-400">
               {kpiStats.activeTrips} active · {kpiStats.totalTrips - kpiStats.activeTrips} closed
             </p>
           </div>
@@ -1056,7 +1056,7 @@ export default function GhostOpPage() {
                 ? health.aiSettings.provider.toUpperCase()
                 : "DISABLED"}
             </p>
-            <p className="mt-0.5 truncate text-[11px] text-slate-400">
+            <p className="mt-0.5 truncate text-xs text-slate-400">
               {health?.aiSettings.model || "built-in-nlp"}
             </p>
           </div>
@@ -1067,7 +1067,7 @@ export default function GhostOpPage() {
               <Activity className="h-4 w-4 text-amber-400" />
             </div>
             <p className="mt-2 text-2xl font-bold text-white">{auditEvents.length}</p>
-            <p className="mt-0.5 text-[11px] text-slate-400">
+            <p className="mt-0.5 text-xs text-slate-400">
               {kpiStats.securityAlerts} blocked / alert events
             </p>
           </div>
@@ -1107,7 +1107,7 @@ export default function GhostOpPage() {
                     type="button"
                     disabled={loadingData}
                     onClick={() => void refreshConsole()}
-                    className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-amber-400/40 bg-slate-950/60 px-3 py-1.5 text-[11px] font-semibold text-amber-200 hover:bg-slate-900"
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-amber-400/40 bg-slate-950/60 px-3 py-1.5 text-xs font-semibold text-amber-200 hover:bg-slate-900"
                   >
                     <RefreshCw className={`h-3 w-3 ${loadingData ? "animate-spin" : ""}`} />
                     Re-check Env Key
@@ -1132,7 +1132,7 @@ export default function GhostOpPage() {
                     Provisions a pre-confirmed Supabase Auth account immediately.
                   </p>
                   <div>
-                    <label className="mb-1 block text-[11px] font-medium text-slate-400">
+                    <label className="mb-1 block text-xs font-medium text-slate-400">
                       Email Address
                     </label>
                     <input
@@ -1145,7 +1145,7 @@ export default function GhostOpPage() {
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-[11px] font-medium text-slate-400">
+                    <label className="mb-1 block text-xs font-medium text-slate-400">
                       Display Name
                     </label>
                     <input
@@ -1157,7 +1157,7 @@ export default function GhostOpPage() {
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-[11px] font-medium text-slate-400">
+                    <label className="mb-1 block text-xs font-medium text-slate-400">
                       Temporary Password (min 8 chars)
                     </label>
                     <input
@@ -1233,7 +1233,7 @@ export default function GhostOpPage() {
                                 {u.displayName || u.email}
                               </span>
                               <span
-                                className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                                className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
                                   u.isBlocked
                                     ? "bg-rose-500/15 text-rose-300"
                                     : "bg-emerald-500/15 text-emerald-300"
@@ -1242,14 +1242,14 @@ export default function GhostOpPage() {
                                 {u.isBlocked ? "Blocked" : "Active"}
                               </span>
                               {u.adminTripCount > 0 && (
-                                <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
+                                <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-xs font-semibold text-amber-300">
                                   Admin on {u.adminTripCount} trip
                                   {u.adminTripCount > 1 ? "s" : ""}
                                 </span>
                               )}
                             </div>
-                            <p className="truncate text-[11px] text-slate-400">{u.email}</p>
-                            <p className="text-[11px] text-slate-500">
+                            <p className="truncate text-xs text-slate-400">{u.email}</p>
+                            <p className="text-xs text-slate-500">
                               Joined {formatDateTime(u.createdAt)} · Last sign-in{" "}
                               {formatDateTime(u.lastSignInAt)} · {u.tripCount} trip
                               {u.tripCount === 1 ? "" : "s"}
@@ -1261,7 +1261,7 @@ export default function GhostOpPage() {
                               type="button"
                               disabled={busyUserId === u.id}
                               onClick={() => void handleToggleBlock(u)}
-                              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition disabled:opacity-50 ${
+                              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition disabled:opacity-50 ${
                                 u.isBlocked
                                   ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20"
                                   : "border-amber-500/40 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20"
@@ -1284,14 +1284,14 @@ export default function GhostOpPage() {
                                   type="button"
                                   disabled={busyUserId === u.id}
                                   onClick={() => void handleDeleteUser(u)}
-                                  className="rounded-lg bg-rose-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-rose-500"
+                                  className="rounded-lg bg-rose-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-rose-500"
                                 >
                                   Confirm Delete
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => setConfirmDeleteUserId(null)}
-                                  className="rounded-lg border border-slate-700 px-2 py-1.5 text-[11px] text-slate-300"
+                                  className="rounded-lg border border-slate-700 px-2 py-1.5 text-xs text-slate-300"
                                 >
                                   Cancel
                                 </button>
@@ -1301,7 +1301,7 @@ export default function GhostOpPage() {
                                 type="button"
                                 disabled={busyUserId === u.id}
                                 onClick={() => setConfirmDeleteUserId(u.id)}
-                                className="inline-flex items-center gap-1 rounded-lg border border-rose-500/35 bg-rose-500/10 px-2.5 py-1.5 text-[11px] font-semibold text-rose-300 hover:bg-rose-500/20"
+                                className="inline-flex items-center gap-1 rounded-lg border border-rose-500/35 bg-rose-500/10 px-2.5 py-1.5 text-xs font-semibold text-rose-300 hover:bg-rose-500/20"
                               >
                                 <Trash2 className="h-3.5 w-3.5" /> Delete
                               </button>
@@ -1369,7 +1369,7 @@ export default function GhostOpPage() {
                             {m.display_name}
                           </span>
                           <span
-                            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                            className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
                               m.role === "admin"
                                 ? "bg-amber-500/15 text-amber-300"
                                 : "bg-slate-800 text-slate-300"
@@ -1378,12 +1378,12 @@ export default function GhostOpPage() {
                             {m.role}
                           </span>
                           {hasLeft && (
-                            <span className="rounded-full bg-rose-500/15 px-2 py-0.5 text-[10px] font-semibold text-rose-300">
+                            <span className="rounded-full bg-rose-500/15 px-2 py-0.5 text-xs font-semibold text-rose-300">
                               Left
                             </span>
                           )}
                         </div>
-                        <p className="text-[11px] text-slate-500">
+                        <p className="text-xs text-slate-500">
                           Joined {formatDateTime(m.joined_at)}
                         </p>
                       </div>
@@ -1392,7 +1392,7 @@ export default function GhostOpPage() {
                           type="button"
                           disabled={busyDemoMemberId === m.id}
                           onClick={() => void handleToggleDemoRole(m.id, m.role)}
-                          className="rounded-lg border border-slate-700 px-2 py-1 text-[11px] text-slate-300 hover:bg-slate-800"
+                          className="rounded-lg border border-slate-700 px-2 py-1 text-xs text-slate-300 hover:bg-slate-800"
                         >
                           {m.role === "admin" ? "Demote" : "Make Admin"}
                         </button>
@@ -1400,7 +1400,7 @@ export default function GhostOpPage() {
                           type="button"
                           disabled={busyDemoMemberId === m.id}
                           onClick={() => void handleToggleDemoLeft(m.id, hasLeft)}
-                          className={`rounded-lg border px-2 py-1 text-[11px] font-medium ${
+                          className={`rounded-lg border px-2 py-1 text-xs font-medium ${
                             hasLeft
                               ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-300"
                               : "border-amber-500/35 bg-amber-500/10 text-amber-300"
@@ -1412,7 +1412,7 @@ export default function GhostOpPage() {
                           type="button"
                           disabled={busyDemoMemberId === m.id}
                           onClick={() => void handleRemoveDemoMember(m.id, m.display_name)}
-                          className="rounded-lg border border-rose-500/35 bg-rose-500/10 px-2 py-1 text-[11px] font-medium text-rose-300 hover:bg-rose-500/20"
+                          className="rounded-lg border border-rose-500/35 bg-rose-500/10 px-2 py-1 text-xs font-medium text-rose-300 hover:bg-rose-500/20"
                           title="Remove member from demo"
                         >
                           Remove
@@ -1489,7 +1489,7 @@ export default function GhostOpPage() {
                               {t.name}
                             </span>
                             <span
-                              className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                              className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
                                 t.status === "active"
                                   ? "bg-emerald-500/15 text-emerald-300"
                                   : "bg-slate-700/60 text-slate-300"
@@ -1497,14 +1497,14 @@ export default function GhostOpPage() {
                             >
                               {t.status}
                             </span>
-                            <span className="rounded-full bg-sky-500/15 px-2 py-0.5 text-[10px] font-semibold text-sky-300">
+                            <span className="rounded-full bg-sky-500/15 px-2 py-0.5 text-xs font-semibold text-sky-300">
                               {formatMoney(t.totalSpend, t.currency)}
                             </span>
                           </div>
                           <p className="text-xs text-slate-400">
                             {t.origin} → {t.destination} · {t.start_date} to {t.end_date}
                           </p>
-                          <p className="text-[11px] text-slate-500">
+                          <p className="text-xs text-slate-500">
                             {t.memberCount} members · {t.expenseCount} expenses · Admins:{" "}
                             {t.adminNames.length > 0 ? t.adminNames.join(", ") : "None"}
                           </p>
@@ -1520,7 +1520,7 @@ export default function GhostOpPage() {
                                 t.status === "active" ? "close" : "reopen"
                               )
                             }
-                            className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 hover:bg-slate-800"
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800"
                           >
                             {t.status === "active" ? (
                               <>
@@ -1539,14 +1539,14 @@ export default function GhostOpPage() {
                                 type="button"
                                 disabled={busyTripId === t.id}
                                 onClick={() => void handleTripAction(t, "delete")}
-                                className="rounded-lg bg-rose-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-rose-500"
+                                className="rounded-lg bg-rose-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-rose-500"
                               >
                                 Confirm Delete
                               </button>
                               <button
                                 type="button"
                                 onClick={() => setConfirmDeleteTripId(null)}
-                                className="rounded-lg border border-slate-700 px-2 py-1.5 text-[11px] text-slate-300"
+                                className="rounded-lg border border-slate-700 px-2 py-1.5 text-xs text-slate-300"
                               >
                                 Cancel
                               </button>
@@ -1556,7 +1556,7 @@ export default function GhostOpPage() {
                               type="button"
                               disabled={busyTripId === t.id}
                               onClick={() => setConfirmDeleteTripId(t.id)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-rose-500/35 bg-rose-500/10 px-2.5 py-1.5 text-[11px] font-semibold text-rose-300 hover:bg-rose-500/20"
+                              className="inline-flex items-center gap-1 rounded-lg border border-rose-500/35 bg-rose-500/10 px-2.5 py-1.5 text-xs font-semibold text-rose-300 hover:bg-rose-500/20"
                             >
                               <Trash2 className="h-3.5 w-3.5" /> Delete
                             </button>
@@ -1577,7 +1577,7 @@ export default function GhostOpPage() {
                     {demoBundle?.trip.name || "Rajasthan Demo Trip"}
                   </h3>
                   <span
-                    className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                    className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
                       demoHidden
                         ? "bg-rose-500/15 text-rose-300"
                         : demoBundle?.trip.status === "closed"
@@ -1693,11 +1693,11 @@ export default function GhostOpPage() {
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-bold text-white">{meta.label}</span>
-                      <span className="rounded-full bg-slate-800 px-2 py-0.5 text-[10px] font-medium text-slate-300">
+                      <span className="rounded-full bg-slate-800 px-2 py-0.5 text-xs font-medium text-slate-300">
                         {meta.badge}
                       </span>
                     </div>
-                    <p className="mt-1.5 text-[11px] text-slate-400">{meta.hint}</p>
+                    <p className="mt-1.5 text-xs text-slate-400">{meta.hint}</p>
                   </button>
                 );
               })}
@@ -1787,7 +1787,7 @@ export default function GhostOpPage() {
                 >
                   <span className="font-medium text-slate-300">{item.label}</span>
                   <span
-                    className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                    className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
                       item.ok
                         ? "bg-emerald-500/15 text-emerald-300"
                         : "bg-amber-500/15 text-amber-300"
@@ -1840,10 +1840,10 @@ export default function GhostOpPage() {
                 </button>
                 {issuedToken && (
                   <div className="rounded-xl border border-slate-700 bg-slate-950 p-3">
-                    <p className="mb-1 text-[10px] uppercase tracking-wider text-slate-400">
+                    <p className="mb-1 text-xs uppercase tracking-wider text-slate-400">
                       Issued Token
                     </p>
-                    <p className="break-all font-mono text-[11px] text-emerald-300">
+                    <p className="break-all font-mono text-xs text-emerald-300">
                       {issuedToken}
                     </p>
                   </div>
@@ -1938,7 +1938,7 @@ export default function GhostOpPage() {
                       >
                         <div className="flex flex-wrap items-center gap-2">
                           <span
-                            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                            className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
                               isAlert
                                 ? "bg-rose-500/15 text-rose-300"
                                 : "bg-sky-500/15 text-sky-300"
@@ -1948,7 +1948,7 @@ export default function GhostOpPage() {
                           </span>
                           <span className="text-slate-200">{ev.detail}</span>
                         </div>
-                        <span className="shrink-0 font-mono text-[10px] text-slate-500">
+                        <span className="shrink-0 font-mono text-xs text-slate-500">
                           {formatDateTime(ev.ts)}
                         </span>
                       </div>

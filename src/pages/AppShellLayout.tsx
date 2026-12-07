@@ -64,7 +64,7 @@ export default function AppShellLayout({
                 <Link
                   key={item.href}
                   to={item.href}
-                  className={`flex w-16 flex-col items-center gap-1 rounded-xl py-2.5 text-[11px] font-semibold transition ${
+                  className={`flex w-16 flex-col items-center gap-1 rounded-xl py-2.5 text-xs font-semibold transition ${
                     active
                       ? "bg-sky-50 text-brand"
                       : "text-muted hover:bg-slate-50 hover:text-ink"
@@ -79,7 +79,7 @@ export default function AppShellLayout({
         </div>
         <button
           onClick={handleSignOut}
-          className="flex w-16 flex-col items-center gap-1 rounded-xl py-2.5 text-[11px] font-semibold text-muted hover:bg-slate-50 hover:text-negative"
+          className="flex w-16 flex-col items-center gap-1 rounded-xl py-2.5 text-xs font-semibold text-muted hover:bg-slate-50 hover:text-negative"
           title="Sign out"
         >
           <LogOut className="h-4 w-4" />

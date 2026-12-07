@@ -455,7 +455,7 @@ export function ExpenseSheet({
                           {m.display_name}
                         </span>
                         {!status?.natural && (
-                          <span className="ml-2 inline-flex items-center gap-1 text-[10px] font-medium text-amber-700">
+                          <span className="ml-2 inline-flex items-center gap-1 text-xs font-medium text-amber-700">
                             <Lock className="h-2.5 w-2.5" />
                             Outside join/leave dates
                           </span>
@@ -468,7 +468,7 @@ export function ExpenseSheet({
                         <button
                           type="button"
                           onClick={() => toggleOverride(m.id)}
-                          className={`rounded px-2 py-0.5 text-[10px] font-bold ${
+                          className={`rounded px-2 py-0.5 text-xs font-bold ${
                             overrides[m.id]
                               ? "bg-amber-600 text-white"
                               : "border border-amber-300 bg-amber-50 text-amber-800"

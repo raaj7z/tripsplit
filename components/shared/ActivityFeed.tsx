@@ -47,7 +47,7 @@ export function ActivityFeed({ events }: { events: ActivityFeedItem[] }) {
           <Activity className="h-3.5 w-3.5 text-accent" />
           Live Activity Feed
         </div>
-        <span className="text-[11px] text-muted">{events.length} recent</span>
+        <span className="text-xs text-muted">{events.length} recent</span>
       </div>
       {events.length === 0 ? (
         <p className="text-xs text-muted">
@@ -69,7 +69,7 @@ export function ActivityFeed({ events }: { events: ActivityFeedItem[] }) {
                   {describeEvent(ev)}
                 </p>
               </div>
-              <span className="shrink-0 text-[11px] text-muted">
+              <span className="shrink-0 text-xs text-muted">
                 {formatRelativeTime(ev.created_at)}
               </span>
             </div>

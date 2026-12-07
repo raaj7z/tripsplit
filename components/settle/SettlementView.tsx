@@ -381,7 +381,7 @@ export function SettlementView({
                   <td className="py-3 pr-4 font-semibold text-ink">
                     {member.display_name}
                     {member.left_at && (
-                      <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] text-slate-600">
+                      <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600">
                         Left early
                       </span>
                     )}

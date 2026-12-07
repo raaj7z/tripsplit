@@ -361,11 +361,11 @@ export function TripChatPanel({
                     {msg.sender_name}
                   </span>
                   {isAi && (
-                    <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-bold text-sky-700">
+                    <span className="rounded-full bg-sky-100 px-2 py-0.5 text-xs font-bold text-sky-700">
                       AI Copilot
                     </span>
                   )}
-                  <span className="text-[11px] text-muted">
+                  <span className="text-xs text-muted">
                     {formatRelativeTime(msg.created_at)}
                   </span>
                 </div>
@@ -395,7 +395,7 @@ export function TripChatPanel({
                         {msg.metadata.split_summary.map((s) => (
                           <span
                             key={s.name}
-                            className="rounded-md bg-white px-2 py-0.5 text-[11px] font-medium text-ink shadow-sm"
+                            className="rounded-md bg-white px-2 py-0.5 text-xs font-medium text-ink shadow-sm"
                           >
                             {s.name}: {formatMoney(s.amount, trip.currency)}
                           </span>
@@ -408,7 +408,7 @@ export function TripChatPanel({
                         onClick={() =>
                           handleUndoExpense(msg.expense_id!, msg.metadata?.title)
                         }
-                        className="mt-2 inline-flex items-center gap-1 text-[11px] font-semibold text-negative hover:underline"
+                        className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-negative hover:underline"
                       >
                         <Undo2 className="h-3 w-3" />
                         Undo auto-logged expense
@@ -428,7 +428,7 @@ export function TripChatPanel({
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2">
                 <span className="text-xs font-bold text-ink">TripSplit AI</span>
-                <span className="inline-flex items-center gap-1 rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-bold text-sky-700">
+                <span className="inline-flex items-center gap-1 rounded-full bg-sky-100 px-2 py-0.5 text-xs font-bold text-sky-700">
                   {aiStatusCard.phase === "adding" ? (
                     <>
                       <Loader2 className="h-3 w-3 animate-spin" /> Adding &amp; splitting
@@ -459,7 +459,7 @@ export function TripChatPanel({
                       {aiStatusCard.splitSummary.map((s) => (
                         <span
                           key={s.name}
-                          className="rounded-md bg-white px-2 py-0.5 text-[11px] font-medium text-ink shadow-sm"
+                          className="rounded-md bg-white px-2 py-0.5 text-xs font-medium text-ink shadow-sm"
                         >
                           {s.name}: {formatMoney(s.amount, trip.currency)}
                         </span>
@@ -484,7 +484,7 @@ export function TripChatPanel({
                 type="button"
                 disabled={sending}
                 onClick={() => handleSend(q)}
-                className="rounded-full border border-border bg-white px-2.5 py-1 text-[11px] font-medium text-ink transition hover:border-brand hover:text-brand"
+                className="rounded-full border border-border bg-white px-2.5 py-1 text-xs font-medium text-ink transition hover:border-brand hover:text-brand"
               >
                 {q}
               </button>

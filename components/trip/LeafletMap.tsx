@@ -173,7 +173,7 @@ export default function LeafletMap({ stops }: { stops: Stop[] }) {
           </div>
         )}
       </div>
-      <div className="flex flex-wrap items-center gap-3 border-t border-border bg-surface px-4 py-2 text-[11px] text-muted">
+      <div className="flex flex-wrap items-center gap-3 border-t border-border bg-surface px-4 py-2 text-xs text-muted">
         {Object.entries(TRAVEL_MODES).map(([key, info]) => (
           <span key={key} className="inline-flex items-center gap-1.5 font-medium">
             <span

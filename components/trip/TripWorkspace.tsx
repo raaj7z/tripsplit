@@ -621,7 +621,7 @@ export function TripWorkspace({
                 <span>{t.label}</span>
                 {t.badge !== undefined && (
                   <span
-                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                    className={`rounded-full px-1.5 py-0.5 text-xs font-bold ${
                       active
                         ? "bg-white/20 text-white"
                         : "bg-slate-100 text-muted"
@@ -651,7 +651,7 @@ export function TripWorkspace({
               </p>
               {trip.budget && Number(trip.budget) > 0 ? (
                 <div className="mt-2 space-y-1">
-                  <div className="flex items-center justify-between text-[11px] font-medium text-muted">
+                  <div className="flex items-center justify-between text-xs font-medium text-muted">
                     <span>Budget {formatMoney(Number(trip.budget), trip.currency)}</span>
                     <span>{Math.round((totalSpend / Number(trip.budget)) * 100)}%</span>
                   </div>
@@ -684,7 +684,7 @@ export function TripWorkspace({
                 <button
                   type="button"
                   onClick={() => switchTab("route")}
-                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-brand hover:underline"
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-brand hover:underline"
                 >
                   Open Map
                   <ArrowRight className="h-3 w-3" />
@@ -782,7 +782,7 @@ export function TripWorkspace({
                   <Users className="h-3.5 w-3.5 text-brand" />
                   Members, Active Status &amp; Settings Access
                 </div>
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-green-50 px-2.5 py-0.5 text-[11px] font-semibold text-green-700">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-green-50 px-2.5 py-0.5 text-xs font-semibold text-green-700">
                   <span className="h-2 w-2 rounded-full bg-positive" />
                   {onlineUsers.length > 0
                     ? `${onlineUsers.length} active online`
@@ -825,27 +825,27 @@ export function TripWorkspace({
                           />
                           <span className="font-bold text-ink">{m.display_name}</span>
                           {isCreator ? (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-bold text-sky-700">
+                            <span className="inline-flex items-center gap-1 rounded-full bg-sky-100 px-2 py-0.5 text-xs font-bold text-sky-700">
                               <Shield className="h-2.5 w-2.5" />
                               Creator · Can Modify Settings
                             </span>
                           ) : canModifySettings ? (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800">
                               <Shield className="h-2.5 w-2.5" />
                               Co-Admin · Can Modify Settings
                             </span>
                           ) : (
-                            <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold text-muted">
+                            <span className="rounded-full bg-white px-2 py-0.5 text-xs font-semibold text-muted">
                               Member
                             </span>
                           )}
                           {isOnlineNow && (
-                            <span className="text-[10px] font-semibold text-positive">
+                            <span className="text-xs font-semibold text-positive">
                               · Online now
                             </span>
                           )}
                         </div>
-                        <p className="mt-0.5 text-[11px] text-muted">
+                        <p className="mt-0.5 text-xs text-muted">
                           Joined {formatShortDate(m.joined_at)}
                           {m.left_at ? ` · Left ${formatShortDate(m.left_at)}` : " · Active"}
                         </p>
@@ -868,7 +868,7 @@ export function TripWorkspace({
                                 );
                                 invalidate();
                               }}
-                              className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold ${
+                              className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-xs font-semibold ${
                                 m.role === "admin"
                                   ? "border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100"
                                   : "border-border bg-white text-ink hover:bg-slate-50"
@@ -883,7 +883,7 @@ export function TripWorkspace({
                             onClick={() =>
                               handleToggleLeft(m.id, Boolean(m.left_at), m.display_name)
                             }
-                            className="inline-flex items-center gap-1 rounded-lg border border-border bg-white px-2 py-1 text-[11px] font-semibold text-ink hover:bg-slate-50"
+                            className="inline-flex items-center gap-1 rounded-lg border border-border bg-white px-2 py-1 text-xs font-semibold text-ink hover:bg-slate-50"
                           >
                             <UserMinus className="h-3 w-3" />
                             {m.left_at ? "Rejoin" : "Mark Left"}
@@ -1092,7 +1092,7 @@ export function TripWorkspace({
                                 </span>
                                 <CategoryBadge category={exp.category} />
                                 {exp.is_fixed_cost && (
-                                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">
                                     Fixed Cost
                                   </span>
                                 )}
@@ -1113,7 +1113,7 @@ export function TripWorkspace({
                                   {formatMoney(exp.amount_in_base, trip.currency)}
                                 </p>
                                 {exp.currency !== trip.currency && (
-                                  <p className="text-[11px] text-muted">
+                                  <p className="text-xs text-muted">
                                     Orig: {formatMoney(exp.amount, exp.currency)}
                                   </p>
                                 )}
@@ -1186,7 +1186,7 @@ export function TripWorkspace({
                                       {memberById[s.member_id]?.display_name ??
                                         "Member"}
                                       {s.override_eligible && (
-                                        <span className="ml-1.5 text-[10px] font-bold text-amber-700">
+                                        <span className="ml-1.5 text-xs font-bold text-amber-700">
                                           (Override)
                                         </span>
                                       )}
@@ -1268,7 +1268,7 @@ export function TripWorkspace({
               key={t.key}
               type="button"
               onClick={() => switchTab(t.key)}
-              className={`flex min-w-0 flex-col items-center justify-center gap-0.5 px-1 py-2 text-[10px] font-semibold leading-tight ${
+              className={`flex min-w-0 flex-col items-center justify-center gap-0.5 px-1 py-2 text-xs font-semibold leading-tight ${
                 active ? "text-brand" : "text-muted"
               }`}
             >
@@ -1402,7 +1402,7 @@ export function TripWorkspace({
                   <KeyRound className="h-3.5 w-3.5 text-accent" />
                   Set or Update Secret Join Passcode
                 </div>
-                <p className="text-[11px] text-muted">
+                <p className="text-xs text-muted">
                   Share this secret passcode separately (e.g. WhatsApp/call) so leaked links cannot be used to join.
                 </p>
                 <div className="flex gap-2">

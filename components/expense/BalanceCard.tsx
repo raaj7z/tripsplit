@@ -37,7 +37,7 @@ export function BalanceCard({
                 {member.display_name}
               </span>
               {member.left_at && (
-                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-600">
+                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">
                   Left
                 </span>
               )}
@@ -71,7 +71,7 @@ export function BalanceCard({
       </div>
 
       {(outgoing.length > 0 || incoming.length > 0) && (
-        <div className="flex flex-wrap gap-1.5 border-t border-border pt-2 text-[11px]">
+        <div className="flex flex-wrap gap-1.5 border-t border-border pt-2 text-xs">
           {outgoing.map((t) => (
             <span
               key={`${t.fromId}-${t.toId}`}

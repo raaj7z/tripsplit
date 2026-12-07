@@ -305,8 +305,8 @@ export function RouteTimeline({
             <div key={stop.id}>
               {/* Travel mode leg connector from previous stop */}
               {idx > 0 && (
-                <div className="ml-5 flex items-center gap-3 border-l-2 border-dashed border-sky-300 py-2 pl-5">
-                  <span className="text-[11px] font-medium text-muted">
+                <div className="ml-4 flex flex-wrap items-center gap-2.5 border-l-2 border-dashed border-sky-300 py-2.5 pl-4">
+                  <span className="text-xs font-medium text-muted">
                     Leg {idx}:
                   </span>
                   {readOnly ? (
@@ -320,7 +320,7 @@ export function RouteTimeline({
                           travel_mode_from_prev: e.target.value as TravelMode,
                         })
                       }
-                      className="rounded-full border border-border bg-white px-2.5 py-1 text-xs font-semibold text-ink focus:border-brand focus:outline-none"
+                      className="rounded-full border border-border bg-white px-3 py-1.5 text-xs font-semibold text-ink focus:border-brand focus:outline-none"
                     >
                       {Object.entries(TRAVEL_MODES).map(([modeKey, info]) => (
                         <option key={modeKey} value={modeKey}>
@@ -334,8 +334,8 @@ export function RouteTimeline({
 
               {/* Stop Card */}
               <div className="rounded-xl border border-border bg-white p-4 shadow-sm transition hover:shadow-md">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-start gap-3">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                  <div className="flex min-w-0 flex-1 items-start gap-3">
                     <div
                       className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-black text-white shadow-sm"
                       style={{
@@ -349,33 +349,35 @@ export function RouteTimeline({
                     >
                       {idx + 1}
                     </div>
-                    <div>
+                    <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <h4 className="text-sm font-bold text-ink">
+                        <h4 className="break-words text-base font-bold text-ink">
                           {stop.name}
                         </h4>
                         {idx === 0 && (
-                          <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-bold uppercase text-sky-700">
+                          <span className="rounded-full bg-sky-100 px-2.5 py-0.5 text-xs font-bold uppercase text-sky-700">
                             Origin
                           </span>
                         )}
                         {idx === sorted.length - 1 && sorted.length > 1 && (
-                          <span className="rounded-full bg-green-100 px-2 py-0.5 text-[10px] font-bold uppercase text-green-700">
+                          <span className="rounded-full bg-green-100 px-2.5 py-0.5 text-xs font-bold uppercase text-green-700">
                             Destination
                           </span>
                         )}
                         {stop.duration_hours && (
-                          <span className="inline-flex items-center gap-1 text-xs text-muted">
-                            <Clock className="h-3 w-3" />
+                          <span className="inline-flex items-center gap-1 text-xs font-medium text-muted">
+                            <Clock className="h-3.5 w-3.5" />
                             {stop.duration_hours}h stay
                           </span>
                         )}
                       </div>
                       {stop.notes && (
-                        <p className="mt-1 text-xs text-muted">{stop.notes}</p>
+                        <p className="mt-1.5 break-words text-sm leading-relaxed text-muted">
+                          {stop.notes}
+                        </p>
                       )}
                       {stop.lat && stop.lng && (
-                        <p className="mt-1 text-[10px] font-mono text-slate-400">
+                        <p className="mt-1 font-mono text-xs text-slate-400">
                           {Number(stop.lat).toFixed(3)}, {Number(stop.lng).toFixed(3)}
                         </p>
                       )}
@@ -383,12 +385,12 @@ export function RouteTimeline({
                   </div>
 
                   {!readOnly && (
-                    <div className="flex shrink-0 items-center gap-1">
+                    <div className="flex flex-wrap items-center gap-1.5 border-t border-border/60 pt-2.5 sm:shrink-0 sm:border-t-0 sm:pt-0">
                       <button
                         type="button"
                         onClick={() => openAdd(stop.position)}
                         title="Insert stop after this"
-                        className="rounded-lg border border-border px-2 py-1 text-[11px] font-semibold text-brand hover:bg-sky-50"
+                        className="inline-flex min-h-[34px] items-center rounded-lg border border-border px-3 py-1 text-xs font-semibold text-brand hover:bg-sky-50"
                       >
                         + Insert after
                       </button>
@@ -396,35 +398,35 @@ export function RouteTimeline({
                         type="button"
                         disabled={idx === 0}
                         onClick={() => onReorderStop(stop.id, "up")}
-                        className="rounded-lg p-1.5 text-muted hover:bg-slate-100 disabled:opacity-30"
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-slate-100 disabled:opacity-30"
                         title="Move up"
                       >
-                        <ArrowUp className="h-3.5 w-3.5" />
+                        <ArrowUp className="h-4 w-4" />
                       </button>
                       <button
                         type="button"
                         disabled={idx === sorted.length - 1}
                         onClick={() => onReorderStop(stop.id, "down")}
-                        className="rounded-lg p-1.5 text-muted hover:bg-slate-100 disabled:opacity-30"
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-slate-100 disabled:opacity-30"
                         title="Move down"
                       >
-                        <ArrowDown className="h-3.5 w-3.5" />
+                        <ArrowDown className="h-4 w-4" />
                       </button>
                       <button
                         type="button"
                         onClick={() => openEdit(stop)}
-                        className="rounded-lg p-1.5 text-muted hover:bg-slate-100 hover:text-ink"
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-slate-100 hover:text-ink"
                         title="Edit stop"
                       >
-                        <Pencil className="h-3.5 w-3.5" />
+                        <Pencil className="h-4 w-4" />
                       </button>
                       <button
                         type="button"
                         onClick={() => onDeleteStop(stop.id)}
-                        className="rounded-lg p-1.5 text-muted hover:bg-red-50 hover:text-negative"
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-red-50 hover:text-negative"
                         title="Remove stop"
                       >
-                        <Trash2 className="h-3.5 w-3.5" />
+                        <Trash2 className="h-4 w-4" />
                       </button>
                     </div>
                   )}
@@ -468,7 +470,7 @@ export function RouteTimeline({
                 placeholder="e.g. Jodhpur, Udaipur, Agra"
               />
               {searching && (
-                <p className="mt-1 text-[11px] text-muted">Searching places...</p>
+                <p className="mt-1 text-xs text-muted">Searching places...</p>
               )}
               {suggestions.length > 0 && (
                 <div className="mt-1.5 max-h-40 overflow-y-auto rounded-lg border border-border bg-white shadow-sm">
