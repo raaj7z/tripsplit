@@ -311,6 +311,11 @@ export function TripWorkspace({
 
   const { trip, members, stops, expenses, splits, messages = [] } = bundle;
   const effectiveReadOnly = readOnly || trip.status === "closed";
+  const myMember = user ? members.find((m) => m.user_id === user.id) : null;
+  const isHost =
+    isDemoTripId(tripId) ||
+    Boolean(user && trip.created_by === user.id) ||
+    myMember?.role === "admin";
   const memberById = Object.fromEntries(members.map((m) => [m.id, m]));
   const adminCreatorName =
     members.find((m) => m.role === "admin")?.display_name ?? actorName;
@@ -540,20 +545,42 @@ export function TripWorkspace({
   }
 
   async function handleCloseTrip() {
-    await updateTripStatus(tripId, "closed");
-    await broadcastEvent(actorName, "trip_closed", {});
-    if (typeof navigator !== "undefined" && navigator.vibrate) {
-      navigator.vibrate([15, 40, 20]);
+    if (!isHost) {
+      toast("Only the trip host can close this trip.", "error");
+      return;
     }
-    toast("Trip closed! Settlement plan generated.", "success");
-    switchTab("settle");
-    invalidate();
+    try {
+      await updateTripStatus(tripId, "closed");
+      await broadcastEvent(actorName, "trip_closed", {});
+      if (typeof navigator !== "undefined" && navigator.vibrate) {
+        navigator.vibrate([15, 40, 20]);
+      }
+      toast("Trip closed! Final settlement saved.", "success");
+      switchTab("settle");
+      invalidate();
+    } catch (err) {
+      toast(
+        err instanceof Error ? err.message : "Could not close trip",
+        "error"
+      );
+    }
   }
 
   async function handleReopenTrip() {
-    await updateTripStatus(tripId, "active");
-    toast("Trip reopened", "info");
-    invalidate();
+    if (!isHost) {
+      toast("Only the trip host can reopen this trip.", "error");
+      return;
+    }
+    try {
+      await updateTripStatus(tripId, "active");
+      toast("Trip reopened", "info");
+      invalidate();
+    } catch (err) {
+      toast(
+        err instanceof Error ? err.message : "Could not reopen trip",
+        "error"
+      );
+    }
   }
 
   const tabs: {
@@ -796,7 +823,7 @@ export function TripWorkspace({
                   Green = gets money back · Red = needs to pay
                 </p>
               </div>
-              {!readOnly && trip.status === "active" && (
+              {!readOnly && isHost && trip.status === "active" && (
                 <Button variant="accent" size="sm" onClick={handleCloseTrip}>
                   Close Trip &amp; Settle
                 </Button>
@@ -1424,6 +1451,7 @@ export function TripWorkspace({
           expenses={expenses}
           splits={splits}
           readOnly={readOnly}
+          isHost={isHost}
           showAiSummary={aiEnabled}
           onCloseTrip={handleCloseTrip}
           onReopenTrip={handleReopenTrip}

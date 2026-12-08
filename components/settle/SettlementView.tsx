@@ -2,12 +2,10 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Link } from "react-router-dom";
 import {
   Copy,
   Download,
   Printer,
-  Lock,
   ArrowRight,
   CheckCircle2,
   Check,
@@ -30,6 +28,7 @@ export function SettlementView({
   expenses,
   splits,
   readOnly = false,
+  isHost = false,
   showAiSummary = true,
   onCloseTrip,
   onReopenTrip,
@@ -39,6 +38,7 @@ export function SettlementView({
   expenses: Expense[];
   splits: ExpenseSplit[];
   readOnly?: boolean;
+  isHost?: boolean;
   showAiSummary?: boolean;
   onCloseTrip?: () => Promise<void>;
   onReopenTrip?: () => Promise<void>;
@@ -188,81 +188,7 @@ export function SettlementView({
     toast("Downloaded CSV export", "success");
   }
 
-  if (trip.status !== "closed") {
-    if (readOnly) {
-      return (
-        <div className="relative">
-          <Card className="pointer-events-none select-none blur-sm opacity-60">
-            <h3 className="mb-3 text-base font-bold text-ink">
-              Live Minimum-Transaction Settlement Preview
-            </h3>
-            <div className="space-y-2.5">
-              {(transactions.length > 0
-                ? transactions
-                : [
-                    {
-                      fromId: "a",
-                      fromName: "Member A",
-                      toId: "b",
-                      toName: "Member B",
-                      amount: 1200,
-                    },
-                  ]
-              ).map((txn, idx) => (
-                <div
-                  key={`${txn.fromId}-${txn.toId}-${idx}`}
-                  className="flex items-center justify-between rounded-xl border border-border bg-surface px-4 py-3 text-sm font-semibold"
-                >
-                  <span>
-                    {txn.fromName} → {txn.toName}
-                  </span>
-                  <span className="font-mono font-black">
-                    {formatMoney(txn.amount, trip.currency)}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </Card>
-          <div className="absolute inset-0 flex items-center justify-center p-4">
-            <div className="max-w-sm rounded-2xl border border-border bg-white/90 p-5 text-center shadow-xl backdrop-blur-md">
-              <Lock className="mx-auto h-6 w-6 text-brand" />
-              <p className="mt-2 text-sm font-bold text-ink">
-                Want to see who owes what? Join the trip to unlock the settlement.
-              </p>
-              <Link to="/join" className="mt-4 inline-block">
-                <Button size="sm">Join Trip</Button>
-              </Link>
-            </div>
-          </div>
-        </div>
-      );
-    }
-    return (
-      <Card className="text-center">
-        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-orange-50 text-accent">
-          <Lock className="h-6 w-6" />
-        </div>
-        <h2 className="mt-3 text-lg font-bold text-ink">
-          Trip Is Still Active
-        </h2>
-        <p className="mx-auto mt-1 max-w-md text-sm text-muted">
-          Close the trip when everyone has finished logging expenses to unlock
-          the end-of-trip analytics, AI wrap-up, and minimum-transaction
-          settlement plan.
-        </p>
-        {!readOnly && onCloseTrip && (
-          <Button
-            variant="accent"
-            size="lg"
-            className="mt-5"
-            onClick={onCloseTrip}
-          >
-            Close Trip & Generate Settlement Plan
-          </Button>
-        )}
-      </Card>
-    );
-  }
+  const isClosed = trip.status === "closed";
 
   const budgetPct =
     trip.budget && trip.budget > 0
@@ -274,11 +200,21 @@ export function SettlementView({
       {/* Header Actions */}
       <div className="no-print flex flex-wrap items-center justify-between gap-3">
         <div>
-          <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700">
-            Trip Closed · Final Settlement
+          <span
+            className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+              isClosed
+                ? "bg-slate-100 text-slate-700"
+                : "bg-sky-100 text-brand"
+            }`}
+          >
+            {isClosed
+              ? "Trip Closed · Final Settlement"
+              : "Trip Active · Current Expenses & Live Settlement"}
           </span>
           <h2 className="mt-1 text-xl font-black tracking-tight text-ink">
-            End-of-Trip Analytics & Settlement
+            {isClosed
+              ? "End-of-Trip Analytics & Settlement"
+              : "Live Analytics & Current Settlement"}
           </h2>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -295,7 +231,12 @@ export function SettlementView({
             <Printer className="h-3.5 w-3.5" />
             Print Report
           </Button>
-          {!readOnly && onReopenTrip && (
+          {!readOnly && isHost && !isClosed && onCloseTrip && (
+            <Button variant="accent" size="sm" onClick={onCloseTrip}>
+              Close Trip
+            </Button>
+          )}
+          {!readOnly && isHost && isClosed && onReopenTrip && (
             <Button variant="ghost" size="sm" onClick={onReopenTrip}>
               Reopen Trip
             </Button>
@@ -383,9 +324,8 @@ export function SettlementView({
         </Card>
       </div>
 
-      {/* Settlement Plan (Ghost-blurred when read-only; stamped when PAID) */}
-      <div className="relative">
-        <Card className={readOnly ? "pointer-events-none select-none blur-sm opacity-60" : ""}>
+      {/* Settlement Plan (stamped when PAID) */}
+      <Card>
           <div className="mb-4 flex items-center justify-between">
             <div>
               <h3 className="text-base font-bold text-ink">
@@ -480,21 +420,6 @@ export function SettlementView({
             </div>
           )}
         </Card>
-
-        {readOnly && (
-          <div className="absolute inset-0 flex items-center justify-center p-4">
-            <div className="max-w-sm rounded-2xl border border-border bg-white/90 p-5 text-center shadow-xl backdrop-blur-md">
-              <Lock className="mx-auto h-6 w-6 text-brand" />
-              <p className="mt-2 text-sm font-bold text-ink">
-                Want to see who owes what? Join the trip to unlock the settlement.
-              </p>
-              <Link to="/join" className="mt-4 inline-block">
-                <Button size="sm">Join Trip</Button>
-              </Link>
-            </div>
-          </div>
-        )}
-      </div>
 
       {/* Charts */}
       <SettlementCharts
