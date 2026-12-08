@@ -129,6 +129,39 @@ flowchart TD
 - **CSV & AI Hardening**: CSV exports neutralize spreadsheet formulas (`=`, `+`, `-`, `@`), and AI endpoints validate numeric inputs while stripping XML delimiters and injection patterns.
 
 ---
+## 🧪 Edge Cases Handled
+
+| Scenario | How TripSplit Handles It |
+| --- | --- |
+| Person joins mid-trip | `joined_at` filter — not charged for earlier expenses unless Admin overrides |
+| Person leaves early | `left_at` filter — excluded from all expenses after their exit date |
+| Expense split among only some people | Only named members get a split row |
+| Same person pays and is in the split | Their share subtracts from their paid amount — no double-counting |
+| Amounts that don't divide evenly | Remainder cents go to first N members; sum always equals total exactly |
+| Circular debts (A→B→C→A) | Net-balance algorithm collapses them — often 0 transactions needed |
+| Two people editing simultaneously | Supabase handles concurrent writes; optimistic UI rolls back on error |
+| New stop inserted between existing stops | All downstream `position` values re-indexed atomically |
+| Travel mode changed between stops | `travel_mode_from_prev` updated on the downstream stop |
+
+---
+
+## 🚀 Extra Features 
+
+- 🤖 **AI Chat Copilot** — natural language expense logging in the crew chat room
+- ✨ **AI Trip Wrap-Up** — Claude-generated narrative summary on the settlement page
+- 🗺️ **Interactive Leaflet map** — numbered stop markers, color-coded legs by travel mode
+- 👁️ **Live presence avatars** — see who's viewing the trip right now
+- 📡 **Real-time activity feed** — every expense/stop change streams to all members instantly
+- 🌍 **Multi-currency support** — Frankfurter API, all amounts normalized to trip base currency
+- 📱 **PWA installable** — add to home screen, works like a native app
+- 📤 **Web Share API** — native OS share sheet on mobile for join link and settlement plan
+- 📥 **CSV export** — download all expenses as a spreadsheet
+- 🖨️ **Print report** — `@media print` styles produce a clean settlement page
+- 🧭 **Explore page** — curated student bucket-list routes with photos and budget estimates
+- 📋 **Reuse as template** — clone any past trip's route and settings
+- 💰 **Budget tracker** — set a spend target; see burn rate on the settlement page
+
+---
 
 ## Local Development & Environment Setup
 
@@ -153,3 +186,6 @@ flowchart TD
    ```bash
    npm run build
    ```
+## 📄 License
+
+MIT — fork, adapt, deploy.
