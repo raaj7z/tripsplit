@@ -48,7 +48,7 @@ Built in 24 hours for the **GDG IIT Patna × Hack2Skill hackathon** · 7–8 Dec
 - Type `"I spent 500 for dinner"` → TripSplit AI auto-logs the expense with the right amount, payer, and eligible members
 - Understands multi-person messages: `"Riya paid 700, Karan paid 400"` → logs both
 - Powered by **Claude claude-sonnet-4-6** via the Anthropic API
-
+> **⚠️ Deterministic Math Guarantee:** The LLM is used strictly for parsing the user's text into a JSON payload. The actual expense splits and settlement math are handled entirely by pure, deterministic TypeScript functions (lib/splitting.ts). The LLM never touches the calculations.
 ### ⚖️ End-of-Trip Settlement
 
 - **Minimum-transaction settlement plan** using a greedy two-pointer net-balance algorithm — circular debts collapse automatically
@@ -123,12 +123,22 @@ flowchart TD
 
 ## Security & Deterministic Guarantees
 
-- **Zero Floating-Point Drift**: Deterministic math in [splitting.ts](file:///lib/splitting.ts), [temporal.ts](file:///lib/temporal.ts), and [settlement.ts](file:///lib/settlement.ts) preserves exact cent/paise totals (`net sum === 0`) and is regression-tested via Node's native test runner (`npm test`).
+- **Zero Floating-Point Drift**: Deterministic math in [splitting.ts](./lib/splitting.ts), [temporal.ts](./lib/temporal.ts), and [settlement.ts](./lib/settlement.ts) preserves exact cent/paise totals (`net sum === 0`) and is regression-tested via Node's native test runner (`npm test`).
 - **Two-Factor Trip Invites**: Invite URLs carry `AES-256-GCM` encrypted join codes (never plaintext database IDs), paired with an organizer-set secret passcode verified server-side in PostgreSQL with brute-force lockout (`join_attempts`).
 - **Email OTP Brute-Force Guard**: Server-side per-email and per-IP rate limiting (`/api/verify-email-otp`) locks verification for 15 minutes after 5 failed code attempts and throttles code resends.
 - **CSV & AI Hardening**: CSV exports neutralize spreadsheet formulas (`=`, `+`, `-`, `@`), and AI endpoints validate numeric inputs while stripping XML delimiters and injection patterns.
 
 ---
+
+## 🧪 Testing Strategy
+- **Framework:** Node's native test runner.
+- **Coverage Focus:** We specifically unit-test the most complex deterministic logic:
+  - `settlement.test.ts`: Proves the Greedy Min-Cash-Flow algorithm handles circular debts (A→B→C→A).
+  - `rounding.test.ts`: Proves exact splits (e.g., splitting ₹100 among 3 people) never lose fractions and always equal ₹100.
+  - `temporal.test.ts`: Proves late joiners are excluded from earlier expenses.
+
+---
+
 ## 🧪 Edge Cases Handled
 
 | Scenario | How TripSplit Handles It |
