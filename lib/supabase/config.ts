@@ -19,7 +19,3 @@ export function getSupabaseAnonKey(): string {
 export function isSupabaseConfigured(): boolean {
   return Boolean(getSupabaseUrl() && getSupabaseAnonKey());
 }
-
-export function getGoogleClientId(): string {
-  return getEnv("NEXT_PUBLIC_GOOGLE_CLIENT_ID") || getEnv("VITE_GOOGLE_CLIENT_ID");
-}

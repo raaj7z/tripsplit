@@ -16,7 +16,7 @@ import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Card, Input } from "@/components/ui/primitives";
 import { useAuth, useToast } from "@/components/providers";
-import { GoogleAuthButton } from "@/components/shared/GoogleAuthButton";
+import { GoogleIcon } from "@/components/shared/GoogleIcon";
 
 export default function LoginPage() {
   const navigate = useNavigate();
@@ -282,13 +282,16 @@ export default function LoginPage() {
 
               {!otpMode && (
                 <div className="mt-5">
-                  <GoogleAuthButton
-                    nextPath={nextPath}
-                    mode="signin"
-                    disabled={loading || !supabase}
-                    fallbackLoading={googleLoading}
-                    onFallbackOAuth={() => void handleGoogleSignIn()}
-                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={googleLoading || loading || !supabase}
+                    onClick={() => void handleGoogleSignIn()}
+                    className="h-12 w-full rounded-xl text-base font-semibold"
+                  >
+                    <GoogleIcon className="h-5 w-5" />
+                    {googleLoading ? "Redirecting to Google..." : "Continue with Google"}
+                  </Button>
 
                   <div className="my-5 flex items-center gap-3">
                     <div className="h-px flex-1 bg-border" />
