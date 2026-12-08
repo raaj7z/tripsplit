@@ -2,29 +2,73 @@
 
 > **Plan trips together. Map every stop. Split every bill fairly with temporal accuracy and settle up in the fewest transfers possible.**
 
-TripSplit eliminates spreadsheets and awkward end-of-trip math for group travelers. Unlike standalone bill-splitters or static itinerary planners, TripSplit unifies **interactive multi-stop mapping**, **date-aware group splitting**, **AI group-chat expense parsing**, and **minimum-transaction debt simplification** inside one fast web workspace.
+TripSplit is a **real-time collaborative web app** that lets a group of friends plan a multi-stop trip, track every shared expense as it happens, and walk away with a mathematically minimized settlement — the fewest possible transfers to make everyone whole.
+
+Built in 24 hours for the **GDG IIT Patna × Hack2Skill hackathon** · 7–8 Dec 2026.
+
+🌐 **Live:** [tripsplit-ruddy.vercel.app](https://tripsplit-ruddy.vercel.app) · 🎮 **Demo trip:** [tripsplit-ruddy.vercel.app/demo](https://tripsplit-ruddy.vercel.app/demo)
 
 ---
 
-## Core Product Highlights
 
-- **Interactive Multi-Stop Route & Map**: Visualize Origin → Intermediate Stops → Destination on Leaflet & OpenStreetMap tiles with per-leg travel modes (`car`, `bus`, `train`, `flight`, `bike`, `walk`), arrival/departure windows, stay hours, and automatic geocoding via Photon + Nominatim fallback.
-- **Temporal Join/Leave Expense Eligibility & Late-Joiner Transparency**:
-  - Automatically excludes travelers from bills dated before they joined (`joined_at`) or after they left (`left_at`).
-  - Displays `Joined <date>` badges in Crew Status, greyed-out excluded member pills (`Excluded: Joined after this expense`) in expense cards, and an explicit **Include late joiner** toggle switch for organizers inside the expense editor.
-- **Minimum-Transaction Settlement Engine + Animated Paid Stamps**:
-  - Deterministic greedy algorithm computes exact net balances (`Paid - Consumed`) and collapses circular debts into minimum transfers.
-  - Mark completed transfers with interactive spring-animated **PAID** stamps (`framer-motion`), review category/day-wise analytics (`Recharts`), export formula-safe CSV, or print final trip summaries.
-- **AI Group Chat Bill Splitter**:
-  - Mention payments naturally in group chat (*"Riya paid ₹1200 for dinner split between Aman and Riya"*) with instant optimistic split previews, dual-layer prompt-injection guard, and pluggable deterministic NLP or LLM backends.
-- **Ghost Read-Only Preview & Rich Open Graph Invites**:
-  - Share public read-only previews or two-factor encrypted invite links (`AES-256-GCM token + organizer passcode`).
-  - Non-members see routes, maps, and expense lists clearly while Live Balances and Settlements remain blurred behind a `"Join the trip to unlock"` gate; shared links generate rich WhatsApp/Slack Open Graph previews.
-- **Personal Profile, Spending Summary & Recurring Trip Templates**:
-  - Track total personal spending vs. amounts paid across all hosted and joined trips.
-  - Link Google OAuth with an email password (Add/Change Password), clone past itineraries as recurring trip templates, and protect creator trip deletions with creator-password verification.
-- **Offline Queue & Multi-Currency FX**:
-  - Queue expenses offline in IndexedDB with automatic sync on reconnect, and convert multi-currency receipts using live Frankfurter exchange rates.
+## ✨ Features
+
+### 🗺️ Multi-Stop Route Planning
+
+- Plot an **origin → intermediate stops → destination** itinerary with any number of stops
+- **Insert a stop between existing ones** — the route re-indexes automatically for everyone
+- Set a **travel mode per leg**: 🚗 Car · 🚌 Bus · 🚂 Train · ✈️ Flight · 🚲 Bike · 🚶 Walk
+- Each stop stores arrival/departure times, duration of stay, and notes
+- **Leaflet.js interactive map** (OpenStreetMap, no API key) with numbered markers and color-coded legs
+- **Nominatim geocoding** auto-resolves city names to lat/lng as you type
+
+### 👥 Real-Time Collaboration
+
+- **Shareable join link + 4–5 letter crew code** — friends join in one tap
+- Every member join is **timestamped** (`joined_at`) — the foundation of the late-joiner logic
+- Mark members as **left/inactive** (`left_at`) — excluded from future expense splits automatically
+- Two roles: **Admin** (full control) and **Member**
+- **Supabase Presence** shows live avatar bubbles — "Riya is also here" in real time
+- **Activity feed** via Supabase Broadcast — "Karan added ₹1,200 for Scooter rental · 2 min ago"
+
+### 💸 Smart Expense Tracking
+
+- Add an expense with: title, amount, currency, category, date, who paid, who it's split among
+- **Equal split** (rounding-safe — remainder cents distributed to first N members, totals always exact)
+- **Exact split** (custom amount per person with live validation)
+- **Late-joiner rule**: a member who joined on Day 3 is not auto-charged for Day 1–2 expenses; Admin can override per-member
+- **Fixed/inherent costs** (hotel booking, cab rental, event tickets) with a predetermined split list
+- **Category filters**: 🏨 Stay · 🍜 Food · 🚌 Transport · 🎪 Activities · 🛍 Shopping · 📦 Other
+- **Search expenses** by title or notes
+- **Receipt photo upload** attached to any expense (Supabase Storage)
+
+### 🤖 AI Chat Copilot
+
+- A **crew chat room** where members talk and log expenses in natural language
+- Type `"I spent 500 for dinner"` → TripSplit AI auto-logs the expense with the right amount, payer, and eligible members
+- Understands multi-person messages: `"Riya paid 700, Karan paid 400"` → logs both
+- Powered by **Claude claude-sonnet-4-6** via the Anthropic API
+
+### ⚖️ End-of-Trip Settlement
+
+- **Minimum-transaction settlement plan** using a greedy two-pointer net-balance algorithm — circular debts collapse automatically
+- **AI Trip Wrap-Up**: a 3-sentence narrative summary generated by Claude at trip close
+- **Budget tracker** — set a target on creation; see spend vs budget with a progress bar
+- **Category-wise donut chart** · **Day-wise spending bar chart** (Recharts)
+- **Paid vs consumed table** per member
+- **Share Plan** (Web Share API), **Export CSV**, **Print Report** (`@media print`)
+
+### 🧭 Explore Page
+
+- Curated **"Student Bucket-List Routes"** with photos, travel modes, and budget estimates
+- Filter by: Mountains · Beaches & Ruins · Royal Desert · Tropics & Backwaters
+- One-tap **"Turn into my trip"** to clone any curated route as a new TripSplit
+
+### 👤 Profile & Stats
+
+- Lifetime stats: total paid, personal cost share, trips hosted, trips joined
+- **Reuse Trip as Template** — clone a past trip's route and settings
+- Password change, Google linked indicator
 
 ---
 
