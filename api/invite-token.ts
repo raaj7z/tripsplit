@@ -186,6 +186,8 @@ export default async function handler(
             ...tripRow,
             join_code: "",
             join_secret: undefined,
+            invite_secret_hash: undefined,
+            invite_display_code: undefined,
           },
           members: membersRes.data ?? [],
           stops: stopsRes.data ?? [],

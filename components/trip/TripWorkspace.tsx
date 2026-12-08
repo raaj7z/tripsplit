@@ -172,6 +172,32 @@ export function TripWorkspace({
   const aiEnabled = aiSettings?.aiChatEnabled ?? true;
 
   useEffect(() => {
+    if (isDemoTripId(tripId) || !supabase || !user || readOnly) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const { data: rpcCode, error } = await supabase.rpc("get_trip_invite_code", {
+          p_trip_id: tripId,
+        });
+        if (!cancelled && !error && typeof rpcCode === "string" && rpcCode.trim()) {
+          const clean = rpcCode.trim().toUpperCase();
+          setSavedAlphaCode(clean);
+          try {
+            localStorage.setItem(`tripsplit_trip_code_${tripId}`, clean);
+          } catch {
+            // ignore storage quota
+          }
+        }
+      } catch {
+        // migration 004 may not be applied yet; localStorage fallback stays active
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [readOnly, supabase, tripId, user]);
+
+  useEffect(() => {
     if (!aiEnabled && activeTab === "chat") {
       setActiveTab("overview");
     }
@@ -369,6 +395,7 @@ export function TripWorkspace({
         // ignore storage quota
       }
       setNewPasscode("");
+      invalidate();
       toast(`New trip code saved: ${cleanCode}`, "success");
     } catch (err) {
       toast(

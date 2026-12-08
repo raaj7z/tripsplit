@@ -21,6 +21,7 @@ export interface Trip {
   budget: number | null;
   status: TripStatus;
   join_code: string;
+  invite_display_code?: string | null;
   is_demo: boolean;
   created_by: string | null;
   created_at: string;
