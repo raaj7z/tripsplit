@@ -48,7 +48,8 @@ export default function AuthCallbackPage() {
         }
         await refreshAuth();
         if (active) {
-          navigate(safeNext, { replace: true });
+          // Force a clean top-level mobile load so no external OAuth zoom/viewport state carries over
+          window.location.replace(safeNext);
         }
       } catch (err) {
         if (active) {
