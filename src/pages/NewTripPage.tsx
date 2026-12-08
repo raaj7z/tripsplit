@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { ArrowLeft, Lock, RefreshCw, Repeat } from "lucide-react";
+import { ArrowLeft, Compass, Lock, RefreshCw, Repeat } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { SUPPORTED_CURRENCIES } from "@/lib/currency";
+import { getExploreTripBySlug } from "@/lib/explore-trips";
 import { generateRandomAlphaCode } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Card, Input } from "@/components/ui/primitives";
@@ -44,6 +45,7 @@ export default function NewTripPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const templateTripId = searchParams.get("template") || "";
+  const exploreSlug = searchParams.get("explore") || "";
   const { toast } = useToast();
   const { user, ghostOpAuthed, loading: authLoading } = useAuth();
   const supabase = createClient();
@@ -72,6 +74,45 @@ export default function NewTripPage() {
     }[];
     companionNames: string[];
   } | null>(null);
+  const [exploreSource, setExploreSource] = useState<{
+    name: string;
+    stopsCount: number;
+    days: number;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!exploreSlug || templateTripId) return;
+    const exploreTrip = getExploreTripBySlug(exploreSlug);
+    if (!exploreTrip) return;
+
+    setName(exploreTrip.name);
+    setOrigin(exploreTrip.origin);
+    setDestination(exploreTrip.destination);
+    setCurrency(exploreTrip.currency || "INR");
+    setBudget(String(exploreTrip.estimatedBudget));
+    const base = new Date("2026-12-10T00:00:00Z");
+    base.setUTCDate(base.getUTCDate() + Math.max(1, exploreTrip.days - 1));
+    setStartDate("2026-12-10");
+    setEndDate(base.toISOString().slice(0, 10));
+    setTemplateInfo({
+      sourceName: exploreTrip.name,
+      stops: exploreTrip.stops.map((s, idx) => ({
+        name: s.name,
+        lat: s.lat,
+        lng: s.lng,
+        position: idx + 1,
+        duration_hours: s.duration_hours,
+        notes: s.highlight,
+        travel_mode_from_prev: s.travel_mode_from_prev,
+      })),
+      companionNames: [],
+    });
+    setExploreSource({
+      name: exploreTrip.name,
+      stopsCount: exploreTrip.stops.length,
+      days: exploreTrip.days,
+    });
+  }, [exploreSlug, templateTripId]);
 
   useEffect(() => {
     let active = true;
@@ -274,7 +315,14 @@ export default function NewTripPage() {
             or join a friend&apos;s trip with an invite link and 4–5 letter code.
           </p>
           <div className="mt-5 flex flex-wrap justify-center gap-2.5">
-            <Link to="/login" state={{ from: "/new-trip" }}>
+            <Link
+              to="/login"
+              state={{
+                from: exploreSlug
+                  ? `/new-trip?explore=${encodeURIComponent(exploreSlug)}`
+                  : "/new-trip",
+              }}
+            >
               <Button>Sign In</Button>
             </Link>
             <Link to="/join">
@@ -306,7 +354,17 @@ export default function NewTripPage() {
           Set your route, dates, currency, and a quick 5-letter crew code to share with friends.
         </p>
 
-        {templateInfo && (
+        {exploreSource && (
+          <div className="mt-3 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-medium text-emerald-900">
+            <Compass className="h-4 w-4 shrink-0 text-emerald-700" />
+            <span>
+              Student Bucket-List Route loaded from{" "}
+              <strong>{exploreSource.name}</strong> ({exploreSource.days} days &middot;{" "}
+              {exploreSource.stopsCount} stops will be added automatically).
+            </span>
+          </div>
+        )}
+        {!exploreSource && templateInfo && (
           <div className="mt-3 flex items-center gap-2 rounded-xl border border-sky-200 bg-sky-50 px-3.5 py-2.5 text-xs font-medium text-sky-900">
             <Repeat className="h-4 w-4 shrink-0 text-brand" />
             <span>

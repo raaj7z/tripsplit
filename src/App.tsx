@@ -11,6 +11,7 @@ import DashboardPage from "./pages/DashboardPage";
 import NewTripPage from "./pages/NewTripPage";
 import TripDetailPage from "./pages/TripDetailPage";
 import DemoPage from "./pages/DemoPage";
+import ExplorePage from "./pages/ExplorePage";
 import JoinPage from "./pages/JoinPage";
 import GhostOpPage from "./pages/GhostOpPage";
 import ProfilePage from "./pages/ProfilePage";
@@ -40,7 +41,7 @@ function RequireAuth({
     return (
       <Navigate
         to="/login"
-        state={{ from: location.pathname }}
+        state={{ from: `${location.pathname}${location.search}` }}
         replace
       />
     );
@@ -87,6 +88,7 @@ export default function App() {
         <Route path="/register" element={<RegisterPage />} />
         <Route path="/auth/callback" element={<AuthCallbackPage />} />
         <Route path="/demo" element={<DemoPage />} />
+        <Route path="/explore" element={<ExplorePage />} />
         <Route path="/join" element={<JoinPage />} />
         <Route path="/join/:code" element={<JoinPage />} />
         <Route path="/trips/:tripId/view" element={<Navigate to="/join" replace />} />

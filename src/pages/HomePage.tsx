@@ -7,6 +7,7 @@ import {
   LayoutGrid,
   Plus,
   Lock,
+  Compass,
 } from "lucide-react";
 import { useAuth } from "@/components/providers";
 import { isDemoHidden } from "@/lib/trip-service";
@@ -118,6 +119,13 @@ export default function HomePage() {
                   Create New Trip
                 </Link>
                 <Link
+                  to="/explore"
+                  className="inline-flex min-h-[50px] items-center justify-center gap-2 rounded-xl border border-border bg-white px-6 py-3.5 text-base font-semibold text-ink shadow-sm transition hover:bg-slate-50"
+                >
+                  <Compass className="h-4 w-4 text-accent" />
+                  Explore Trips
+                </Link>
+                <Link
                   to="/join"
                   className="inline-flex min-h-[50px] items-center justify-center gap-2 rounded-xl border border-border bg-white px-6 py-3.5 text-base font-semibold text-ink shadow-sm transition hover:bg-slate-50"
                 >
@@ -133,6 +141,13 @@ export default function HomePage() {
                 >
                   Get Started · Sign In
                   <ArrowRight className="h-5 w-5" />
+                </Link>
+                <Link
+                  to="/explore"
+                  className="inline-flex min-h-[50px] items-center justify-center gap-2 rounded-xl border border-border bg-white px-6 py-3.5 text-base font-semibold text-ink shadow-sm transition hover:bg-slate-50"
+                >
+                  <Compass className="h-4 w-4 text-accent" />
+                  Explore Trips
                 </Link>
                 <Link
                   to="/join"

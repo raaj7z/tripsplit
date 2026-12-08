@@ -9,6 +9,7 @@ import { createInitialDemoBundle } from "../lib/demo-data";
 import { parseExpenseDeterministically } from "../lib/chat-expense-parser";
 import { decryptInvitePayload, encryptInvitePayload } from "../lib/invite-crypto";
 import { renderShareOgPng } from "../lib/og-png";
+import { EXPLORE_STUDENT_TRIPS, getExploreTripBySlug } from "../lib/explore-trips";
 import { generateRandomAlphaCode } from "../lib/utils";
 import {
   checkAdminRateLimit,
@@ -322,4 +323,24 @@ test("TripChat AI Copilot: parses multi-person expenses cleanly, answers trip qu
   );
   assert.equal(casual.isExpense, false);
   assert.equal(casual.reply, "");
+});
+
+test("explore student trips catalog includes verified routes, stops, coordinates, and photos", () => {
+  assert.equal(EXPLORE_STUDENT_TRIPS.length >= 5, true);
+  const slugs = new Set<string>();
+  for (const trip of EXPLORE_STUDENT_TRIPS) {
+    assert.equal(slugs.has(trip.slug), false);
+    slugs.add(trip.slug);
+    assert.equal(trip.heroImage.startsWith("https://"), true);
+    assert.equal(trip.stops.length >= 4, true);
+    assert.equal(trip.estimatedBudget > 0, true);
+    for (const stop of trip.stops) {
+      assert.equal(stop.imageUrl.startsWith("https://"), true);
+      assert.equal(Number.isFinite(stop.lat) && Number.isFinite(stop.lng), true);
+    }
+  }
+  const ladakh = getExploreTripBySlug("manali-leh-ladakh");
+  assert.equal(Boolean(ladakh), true);
+  assert.equal(ladakh?.origin, "Manali");
+  assert.equal(getExploreTripBySlug("non-existent-slug"), undefined);
 });

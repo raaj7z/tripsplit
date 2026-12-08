@@ -8,6 +8,7 @@ import {
   UserCheck,
   UserCircle,
   ArrowLeft,
+  Compass,
   Menu,
   X,
 } from "lucide-react";
@@ -26,6 +27,7 @@ export default function AppShellLayout({
 
   const navItems = [
     { href: "/", label: "Home", icon: Home },
+    { href: "/explore", label: "Explore", icon: Compass },
     { href: "/dashboard", label: "My Trips", icon: LayoutGrid },
     { href: "/new-trip", label: "New Trip", icon: PlusCircle },
     { href: "/profile", label: "My Profile", icon: UserCircle },
